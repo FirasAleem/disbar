@@ -44,13 +44,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let isBackgroundLaunch = CommandLine.arguments.contains("--background")
 
-        if MenuBarCoverController.shared.isEnabled {
-            MenuBarCoverController.shared.start()
+        if NativeMenuBarHider.shared.isEnabled {
+            NativeMenuBarHider.shared.start()
         }
 
         if !isBackgroundLaunch {
             showSettingsWindow()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        NativeMenuBarHider.shared.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -80,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !MenuBarCoverController.shared.isEnabled {
+        if !NativeMenuBarHider.shared.isEnabled {
             NSApp.terminate(nil)
         }
     }
@@ -99,13 +103,10 @@ struct DisbarMain {
 
 struct ContentView: View {
     @State private var clients: [DetectedClient] = []
-    @State private var coverEnabled = MenuBarCoverController.shared.isEnabled
-    @State private var coverStyle = MenuBarCoverController.shared.style
-    @State private var pickedColor = Color(nsColor: MenuBarCoverController.shared.customColor)
+    @State private var hideIconEnabled = NativeMenuBarHider.shared.isEnabled
     @State private var startAtLogin = LoginItemManager.isEnabled
     @State private var axTrusted = AXIsProcessTrusted()
-    @State private var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
-    @State private var iconFrameText: String?
+    @State private var hiderError: String?
 
     private let trustPollTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
 
@@ -172,28 +173,39 @@ struct ContentView: View {
                 .padding(4)
             }
 
-            // Option 2: Cover Menu Bar Icon above the menu bar
+            // Option 2: Natively hide the fallback menu bar icon via MenuBarClientCore
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle(isOn: Binding(
-                        get: { coverEnabled },
-                        set: { toggleCover($0) }
+                        get: { hideIconEnabled },
+                        set: { toggleHideIcon($0) }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Hide Fallback Menu Bar Icon")
                                 .font(.body.weight(.medium))
-                            Text("Renders what's underneath the menu bar directly over the icon (no Dock or menu bar presence).")
+                            Text("Natively hides the Protection Override icon across all displays and reflows the menu bar.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .toggleStyle(.switch)
+                    .disabled(!NativeMenuBarHider.shared.isAvailable)
+
+                    if !NativeMenuBarHider.shared.isAvailable {
+                        Text("MenuBarClientCore is unavailable on this macOS version.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    } else if let hiderError {
+                        Text(hiderError)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
 
                     if !axTrusted {
                         HStack {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text("Accessibility permission is needed to locate the icon.")
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(.secondary)
+                            Text("Grant Accessibility so clicking the clock still opens Notification Center.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -202,103 +214,22 @@ struct ContentView: View {
                             }
                             .controlSize(.small)
                         }
-                    } else {
-                        HStack {
-                            Picker("Mode", selection: Binding(
-                                get: { coverStyle },
-                                set: { newStyle in
-                                    coverStyle = newStyle
-                                    MenuBarCoverController.shared.style = newStyle
-                                }
-                            )) {
-                                ForEach(CoverStyle.allCases) { style in
-                                    Text(style.label).tag(style)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .controlSize(.small)
-                            .frame(maxWidth: 270)
-
-                            Spacer()
-
-                            Button("Move Icon Far Left") {
-                                _ = MenuBarCoverController.shared.dragAgentIconToFarLeft()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                    refreshState()
-                                }
-                            }
-                            .controlSize(.small)
-                            .help("Command-drags the Protection Override icon to the furthest-left position so hiding it leaves no gap")
-                        }
-
-                        if coverStyle == .underneath && !screenCaptureTrusted {
-                            HStack {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                                Text("Screen Recording permission is needed to capture what's underneath.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Button("Grant...") {
-                                    CGRequestScreenCaptureAccess()
-                                    if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture") {
-                                        NSWorkspace.shared.open(url)
-                                    }
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-
-                        if coverStyle == .customColor {
-                            HStack(spacing: 8) {
-                                ColorPicker("Color", selection: Binding(
-                                    get: { pickedColor },
-                                    set: { newVal in
-                                        pickedColor = newVal
-                                        MenuBarCoverController.shared.customColor = NSColor(newVal)
-                                    }
-                                ), supportsOpacity: false)
-                                .labelsHidden()
-
-                                Button("Pick from Menu Bar...") {
-                                    MenuBarCoverController.shared.pickColorFromMenuBar { selected in
-                                        if let selected {
-                                            pickedColor = Color(nsColor: selected)
-                                            coverStyle = .customColor
-                                        }
-                                    }
-                                }
-                                .controlSize(.small)
-
-                                Spacer()
-                            }
-                        }
-
-                        HStack {
-                            Toggle("Start Invisibly at Login", isOn: Binding(
-                                get: { startAtLogin },
-                                set: { val in
-                                    startAtLogin = val
-                                    LoginItemManager.setEnabled(val)
-                                }
-                            ))
-                            .controlSize(.small)
-
-                            Spacer()
-
-                            if let iconFrameText {
-                                Text(iconFrameText)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
                     }
+
+                    Toggle("Start Invisibly at Login", isOn: Binding(
+                        get: { startAtLogin },
+                        set: { val in
+                            startAtLogin = val
+                            LoginItemManager.setEnabled(val)
+                        }
+                    ))
+                    .controlSize(.small)
                 }
                 .padding(4)
             }
 
             HStack {
-                Text(coverEnabled
+                Text(hideIconEnabled
                      ? "Closing this window keeps Disbar active invisibly (re-open app anytime to change settings)."
                      : "Closing this window quits Disbar.")
                     .font(.caption)
@@ -320,13 +251,10 @@ struct ContentView: View {
         }
         .onReceive(trustPollTimer) { _ in
             let nowTrusted = AXIsProcessTrusted()
-            let nowScreen = CGPreflightScreenCaptureAccess()
-            if nowTrusted != axTrusted || nowScreen != screenCaptureTrusted {
+            let nowErr = NativeMenuBarHider.shared.statusError
+            if nowTrusted != axTrusted || nowErr != hiderError {
                 axTrusted = nowTrusted
-                screenCaptureTrusted = nowScreen
-                if nowTrusted && coverEnabled {
-                    MenuBarCoverController.shared.start()
-                }
+                hiderError = nowErr
                 refreshState()
             }
         }
@@ -335,16 +263,9 @@ struct ContentView: View {
     private func refreshState() {
         clients = ProtectionOverrideManager.detectedClients()
         axTrusted = AXIsProcessTrusted()
-        screenCaptureTrusted = CGPreflightScreenCaptureAccess()
-        coverEnabled = MenuBarCoverController.shared.isEnabled
-        coverStyle = MenuBarCoverController.shared.style
+        hideIconEnabled = NativeMenuBarHider.shared.isEnabled
         startAtLogin = LoginItemManager.isEnabled
-
-        if axTrusted, let rect = MenuBarCoverController.shared.findAgentMenuBarItemQuartzFrame() {
-            iconFrameText = "Icon at x:\(Int(rect.origin.x)) w:\(Int(rect.width))"
-        } else {
-            iconFrameText = axTrusted ? "Icon not currently shown" : nil
-        }
+        hiderError = NativeMenuBarHider.shared.statusError
     }
 
     private func toggleAllLiveActivities(_ hidden: Bool) {
@@ -352,12 +273,9 @@ struct ContentView: View {
         refreshState()
     }
 
-    private func toggleCover(_ enabled: Bool) {
-        if enabled && !AXIsProcessTrusted() {
-            requestAccessibility()
-        }
-        coverEnabled = enabled
-        MenuBarCoverController.shared.isEnabled = enabled
+    private func toggleHideIcon(_ enabled: Bool) {
+        hideIconEnabled = enabled
+        NativeMenuBarHider.shared.isEnabled = enabled
         if enabled && ProtectionOverrideManager.isPrivateAPIAvailable {
             ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(true)
             if let bid = Bundle.main.bundleIdentifier {
