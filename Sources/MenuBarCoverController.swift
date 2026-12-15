@@ -33,8 +33,10 @@ final class MenuBarCoverController {
         let view: CoverPatchView
         var localRect: CGRect = .zero
         var scale: CGFloat = 2.0
+        var maxFPS: Int = 60
         var cachedFilter: SCContentFilter?
         var lastFilterRefresh: Date = .distantPast
+        var lastPixelHash: UInt64 = 0
     }
 
     private var overlaysByDisplay: [CGDirectDisplayID: DisplayOverlay] = [:]
@@ -43,7 +45,13 @@ final class MenuBarCoverController {
 
     private var layoutTimer: Timer?
     private var captureTimer: Timer?
+    private var currentCaptureInterval: TimeInterval = 0
+    private var burstUntil: Date = .distantPast
     private var observers: [NSObjectProtocol] = []
+    private var eventMonitor: Any?
+
+    private let idleInterval: TimeInterval = 0.25 // 4 Hz when static (~0% CPU)
+    private let burstHoldDuration: TimeInterval = 1.0
 
     var isEnabled: Bool = false {
         didSet {
@@ -107,16 +115,9 @@ final class MenuBarCoverController {
         RunLoop.main.add(lt, forMode: .common)
         layoutTimer = lt
 
-        // Fast 30Hz underneath capture using cached SCContentFilters so Show Desktop / Space
-        // switch animations stay color-matched without flashing stale frames.
-        captureTimer?.invalidate()
-        let ct = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.captureAllDisplaysTick()
-            }
-        }
-        RunLoop.main.add(ct, forMode: .common)
-        captureTimer = ct
+        // Adaptive capture timer: 4 Hz when idle, ramps up to native display max (60-120 Hz)
+        // immediately on gestures, space/app changes, or any detected pixel change.
+        triggerBurst()
     }
 
     func stop() {
@@ -124,12 +125,47 @@ final class MenuBarCoverController {
         layoutTimer = nil
         captureTimer?.invalidate()
         captureTimer = nil
+        currentCaptureInterval = 0
+        if let monitor = eventMonitor {
+            NSEvent.removeMonitor(monitor)
+            eventMonitor = nil
+        }
         for obs in observers {
             NotificationCenter.default.removeObserver(obs)
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
         }
         observers.removeAll()
         hideAllPanels()
+    }
+
+    private var burstInterval: TimeInterval {
+        let maxDisplayFPS = overlaysByDisplay.values.map(\.maxFPS).max()
+            ?? NSScreen.screens.map(\.maximumFramesPerSecond).max()
+            ?? 60
+        let clampedFPS = max(60, min(120, maxDisplayFPS))
+        return 1.0 / Double(clampedFPS)
+    }
+
+    private func triggerBurst() {
+        guard isEnabled, style == .underneath else { return }
+        burstUntil = Date().addingTimeInterval(burstHoldDuration)
+        scheduleCaptureTimer(interval: burstInterval)
+        captureAllDisplaysTick()
+    }
+
+    private func scheduleCaptureTimer(interval: TimeInterval) {
+        if abs(currentCaptureInterval - interval) < 0.001, captureTimer != nil {
+            return
+        }
+        captureTimer?.invalidate()
+        currentCaptureInterval = interval
+        let ct = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.captureAllDisplaysTick()
+            }
+        }
+        RunLoop.main.add(ct, forMode: .common)
+        captureTimer = ct
     }
 
     func pinAgentStatusItemPreferenceToFarLeft() {
@@ -319,20 +355,40 @@ final class MenuBarCoverController {
             Task { @MainActor in
                 self?.updateOverlays()
                 self?.refreshCachedFilters()
+                self?.triggerBurst()
             }
         })
 
-        observers.append(wnc.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.updateOverlays()
-                self?.refreshCachedFilters()
-                self?.captureAllDisplaysTick()
+        let workspaceEvents: [NSNotification.Name] = [
+            NSWorkspace.activeSpaceDidChangeNotification,
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didDeactivateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification
+        ]
+        for name in workspaceEvents {
+            observers.append(wnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.updateOverlays()
+                    if name == NSWorkspace.activeSpaceDidChangeNotification {
+                        self?.refreshCachedFilters()
+                    }
+                    self?.triggerBurst()
+                }
+            })
+        }
+
+        // Proactively enter native-Hz burst on trackpad gestures (Show Desktop / Mission Control)
+        // and window drags — no Input Monitoring permission required.
+        if eventMonitor == nil {
+            eventMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.gesture, .magnify, .swipe, .leftMouseDragged]
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.triggerBurst()
+                }
             }
-        })
+        }
     }
 
     private func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
@@ -399,6 +455,7 @@ final class MenuBarCoverController {
 
             overlay.localRect = CGRect(x: coverX - screen.frame.minX, y: 0, width: coverWidth, height: barHeight)
             overlay.scale = screen.backingScaleFactor
+            overlay.maxFPS = max(60, screen.maximumFramesPerSecond)
             if overlay.cachedFilter == nil || now.timeIntervalSince(overlay.lastFilterRefresh) > 3.0 {
                 needsFilterRefresh = true
             }
@@ -453,9 +510,14 @@ final class MenuBarCoverController {
         }
     }
 
-    /// Fast ~30Hz capture tick using cached SCContentFilters (no window enumeration IPC per frame).
+    /// Adaptive capture tick: runs at native screen max (60-120 Hz) during burst,
+    /// then drops to 4 Hz idle when pixels stop changing.
     private func captureAllDisplaysTick() {
         guard isEnabled, style == .underneath else { return }
+
+        if Date() > burstUntil && currentCaptureInterval < idleInterval - 0.001 {
+            scheduleCaptureTimer(interval: idleInterval)
+        }
 
         for (displayID, overlay) in overlaysByDisplay {
             guard overlay.panel.isVisible,
@@ -476,11 +538,19 @@ final class MenuBarCoverController {
                 defer { self?.capturingDisplays.remove(displayID) }
                 do {
                     let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+                    let hash = Self.fastPixelHash(img)
                     guard let self, self.style == .underneath,
-                          let current = self.overlaysByDisplay[displayID] else { return }
-                    current.view.setImage(img)
+                          var current = self.overlaysByDisplay[displayID] else { return }
+
+                    if hash != current.lastPixelHash {
+                        current.lastPixelHash = hash
+                        self.overlaysByDisplay[displayID] = current
+                        current.view.setImage(img)
+                        // Pixels changed — keep running at native screen max refresh rate
+                        self.burstUntil = Date().addingTimeInterval(self.burstHoldDuration)
+                        self.scheduleCaptureTimer(interval: self.burstInterval)
+                    }
                 } catch {
-                    // Filter may have gone stale (e.g. display reconfiguration) — refresh on next tick
                     if let self, var current = self.overlaysByDisplay[displayID] {
                         current.cachedFilter = nil
                         self.overlaysByDisplay[displayID] = current
@@ -488,6 +558,25 @@ final class MenuBarCoverController {
                 }
             }
         }
+    }
+
+    /// Ultra-fast sampled FNV-1a hash of CGImage bytes so unchanged idle frames skip layer uploads.
+    nonisolated private static func fastPixelHash(_ image: CGImage) -> UInt64 {
+        guard let data = image.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(data) else {
+            return UInt64.random(in: 1...UInt64.max)
+        }
+        let len = CFDataGetLength(data)
+        guard len > 0 else { return 0 }
+        var hash: UInt64 = 14695981039346656037
+        let strideStep = max(4, len / 64)
+        var i = 0
+        while i < len {
+            hash ^= UInt64(ptr[i])
+            hash &*= 1099511628211
+            i += strideStep
+        }
+        return hash
     }
 }
 
