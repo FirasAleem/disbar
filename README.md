@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Assets/icon.png" alt="Disbar App Icon" width="128" height="128">
+</p>
+
 # Disbar
 
 A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protection Override** Live Activity and fallback menu bar icon — without disabling SIP or leaving an icon in your Dock or menu bar.

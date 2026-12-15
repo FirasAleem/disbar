@@ -6,11 +6,15 @@ APP_NAME="Disbar"
 APP_BUNDLE="$ROOT_DIR/build/$APP_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
+RESOURCES_DIR="$CONTENTS/Resources"
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$MACOS_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$ROOT_DIR/Info.plist" "$CONTENTS/Info.plist"
+if [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
+    cp "$ROOT_DIR/Assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 
 swiftc \
     -O \
