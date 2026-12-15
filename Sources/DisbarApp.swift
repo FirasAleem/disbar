@@ -148,6 +148,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func checkForUpdates(_ sender: Any?) { UpdaterManager.shared.checkForUpdates() }
     @objc func uninstall(_ sender: Any?) { Uninstaller.confirmAndUninstall() }
+    @objc func showSettings(_ sender: Any?) {
+        showSettingsWindow()
+        NotificationCenter.default.post(name: .disbarShowSettings, object: nil)
+    }
+
+    @objc func openHelp(_ sender: Any?) { Self.open("https://github.com/stuible/disbar#readme") }
+    @objc func openReleaseNotes(_ sender: Any?) { Self.open("https://github.com/stuible/disbar/releases/latest") }
+    @objc func reportIssue(_ sender: Any?) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        let body = "**Disbar:** \(version)\n**macOS:** \(os)\n\n**What happened?**\n\n**What did you expect?**\n"
+        var c = URLComponents(string: "https://github.com/stuible/disbar/issues/new")!
+        c.queryItems = [URLQueryItem(name: "body", value: body)]
+        if let url = c.url { NSWorkspace.shared.open(url) }
+    }
+    private static func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+
     @objc func showPermissions(_ sender: Any?) {
         showSettingsWindow()
         NotificationCenter.default.post(name: .disbarShowPermissions, object: nil)
@@ -163,7 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.addItem(withTitle: "About Disbar", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(withTitle: "Check for Updates…", action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Permissions…", action: #selector(AppDelegate.showPermissions(_:)), keyEquivalent: ",")
+        app.addItem(withTitle: "Settings…", action: #selector(AppDelegate.showSettings(_:)), keyEquivalent: ",")
+        app.addItem(withTitle: "Permissions…", action: #selector(AppDelegate.showPermissions(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Uninstall Disbar…", action: #selector(AppDelegate.uninstall(_:)), keyEquivalent: "")
         app.addItem(.separator())
@@ -178,12 +196,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         NSApp.windowsMenu = window
+
+        let helpItem = NSMenuItem()
+        main.addItem(helpItem)
+        let help = NSMenu(title: "Help")
+        helpItem.submenu = help
+        help.addItem(withTitle: "Disbar Help", action: #selector(AppDelegate.openHelp(_:)), keyEquivalent: "?")
+        help.addItem(withTitle: "Release Notes", action: #selector(AppDelegate.openReleaseNotes(_:)), keyEquivalent: "")
+        help.addItem(.separator())
+        help.addItem(withTitle: "Report an Issue…", action: #selector(AppDelegate.reportIssue(_:)), keyEquivalent: "")
+        NSApp.helpMenu = help
         return main
     }
 }
 
 extension Notification.Name {
     static let disbarShowPermissions = Notification.Name("DisbarShowPermissions")
+    static let disbarShowSettings = Notification.Name("DisbarShowSettings")
 }
 
 @main
@@ -201,6 +230,18 @@ struct RootView: View {
     @State private var showingOnboarding = !MenuBarHidingManager.shared.hasCompletedOnboarding
 
     var body: some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .disbarShowSettings)) { _ in
+                // Leave the walkthrough only once setup is done (Full Disk Access granted).
+                if MenuBarHidingManager.shared.hasCompletedOnboarding || ControlCenterMenuBarHider.shared.hasFullDiskAccess {
+                    MenuBarHidingManager.shared.hasCompletedOnboarding = true
+                    showingOnboarding = false
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if showingOnboarding {
             OnboardingView(onComplete: { enableNow in
                 MenuBarHidingManager.shared.hasCompletedOnboarding = true
