@@ -11,18 +11,14 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 
 **[Download the latest release (`Disbar.dmg`)](https://github.com/stuible/disbar/releases/latest)** (macOS 27.3+, Apple Silicon).
 
-Or with Homebrew:
-```bash
-brew trust stuible/tap   # newer Homebrew asks you to trust third-party taps once
-brew install --cask stuible/tap/disbar
-```
+Prefer Homebrew? See [Install with Homebrew](#install-with-homebrew).
 
 1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
 2. **Open Disbar** and follow the short setup:
    - **Full Disk Access (required):** macOS keeps its "Allow in the Menu Bar" list in a protected Control Center preferences file, and Disbar needs access to mark the Protection Override icon as not allowed. As soon as you turn it on, Disbar turns everything on by itself. No restart is needed.
    - **System & App Protection Override (recommended):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically. Disbar never moves your mouse.
-3. **Check the status panel.** "Disbar is working" with three green checks means the Live Activities are hidden, the menu bar icon is hidden, and Disbar starts at login. Anything that still needs attention is listed there with a **Fix…** button.
-4. **Updates** install automatically. Use **Check for Updates…** to check now.
+3. **Check the status panel** at the top of the window. Three green checks mean the Live Activities are hidden, the menu bar icon is hidden, and Disbar starts at login. Anything that still needs attention shows in orange or red, with a **Fix…** button where Disbar can help.
+4. **Updates** are checked automatically (v1.3.0 and later). Use **Check for Updates…** to check now.
 5. **Close the window:** Disbar keeps running invisibly, with no Dock or menu bar icon. Reopen it from Applications anytime to change settings.
 
 ### Uninstalling
@@ -42,11 +38,23 @@ In macOS 27.3, apps granted **System & App Protection Override** (formerly *Acce
 
 ---
 
+## Install with Homebrew
+
+```bash
+brew trust stuible/tap   # newer Homebrew asks you to trust third-party taps once
+brew install --cask stuible/tap/disbar
+```
+
+Then open Disbar from Applications and follow the setup above. Disbar updates itself, so `brew upgrade` isn't needed. To remove it, click **Uninstall…** in Disbar first (this restores macOS's defaults), or run `brew uninstall --cask disbar`.
+
+---
+
 ## Building from Source (Developers)
 
 ### Requirements
 - **macOS 27.3+** (Apple Silicon)
 - **Xcode Command Line Tools** (`xcode-select --install`) for `swiftc` and `clang`
+  - `build.sh` downloads [Sparkle](https://sparkle-project.org) (used for auto-updates) into `Vendor/` the first time it runs.
   - *Note:* If full Xcode is installed, `build.sh` compiles the native macOS 27 Icon Composer bundle (`Assets/AppIcon.icon`) via `actool` into `Assets.car` + `AppIcon.icns`. On CLT-only machines, it falls back to the prebuilt `Assets/AppIcon.icns`.
 
 ### Build & Run Locally
@@ -71,7 +79,7 @@ open /Applications/Disbar.app
 3. Ad-hoc (`-`): fallback if no certificate is installed (macOS will require re-granting permission after each rebuild).
 
 ### Publishing a Release
-`scripts/release.sh` builds the app, notarizes it, creates the DMG and zip, updates the Sparkle `appcast.xml`, and publishes the GitHub release. It uses the version in `Info.plist` and optional notes from `scripts/notes/<version>.md`. It needs a `notarytool` keychain profile (default `disbar-notary`) and Sparkle's EdDSA key in the keychain (`generate_keys --account disbar`).
+`scripts/release.sh` builds the app, notarizes it, creates the DMG and zip, publishes the GitHub release, updates the Sparkle `appcast.xml`, and bumps the cask in [`stuible/homebrew-tap`](https://github.com/stuible/homebrew-tap). It uses the version in `Info.plist` and optional notes from `scripts/notes/<version>.md`. It needs a `notarytool` keychain profile (default `disbar-notary`) and Sparkle's EdDSA key in the keychain (`generate_keys --account disbar`).
 
 ### Notarizing a Release Build Manually
 If you have a `Developer ID Application` certificate and a `notarytool` keychain profile configured:
@@ -88,6 +96,7 @@ spctl --assess --type execute --verbose=4 build/Disbar.app
 ## Credits
 
 - Control Center `trackedApplications` allowlist technique from u/JBMLHHT and the r/MacOSBeta community.
+- Auto-updates by [Sparkle](https://sparkle-project.org).
 - Live Activity log-watching approach inspired by [Dimble (`fif7y/dimble`)](https://github.com/fif7y/dimble).
 
 ## License
