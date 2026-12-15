@@ -28,29 +28,18 @@ elif [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
     cp "$ROOT_DIR/Assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
-SHIM_OBJ="$(mktemp -t disbar_shim).o"
-trap 'rm -f "$SHIM_OBJ"' EXIT
-
-clang \
-    -O2 \
-    -fobjc-arc \
-    -target arm64-apple-macosx27.3 \
-    -c "$ROOT_DIR/Sources/MenuBarVisibilityShim.m" \
-    -o "$SHIM_OBJ"
-
 swiftc \
     -O \
     -target arm64-apple-macosx27.3 \
     -parse-as-library \
-    -import-objc-header "$ROOT_DIR/Sources/MenuBarVisibilityShim.h" \
     -framework AppKit \
     -framework ApplicationServices \
     -framework CoreGraphics \
     -framework SwiftUI \
     -framework Foundation \
-    "$SHIM_OBJ" \
     "$ROOT_DIR/Sources/ProtectionOverrideManager.swift" \
-    "$ROOT_DIR/Sources/NativeMenuBarHider.swift" \
+    "$ROOT_DIR/Sources/ControlCenterMenuBarHider.swift" \
+    "$ROOT_DIR/Sources/LiveActivityLogWatcher.swift" \
     "$ROOT_DIR/Sources/DisbarApp.swift" \
     -o "$MACOS_DIR/$APP_NAME"
 

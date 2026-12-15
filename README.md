@@ -14,15 +14,13 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 1. **Unzip & install:** Unzip the download and drag `Disbar.app` into your **`/Applications`** folder.
    - *Important:* macOS 27 requires the app to live in `/Applications` so it can match app bundle IDs reliably.
 2. **Open Disbar:** Launch `/Applications/Disbar.app`.
-3. **Turn on the two switches:**
-   - **Hide Live Activity (All Detected Apps):** Immediately hides the Dynamic Island / Live Activity pill for all detected apps without per-app admin prompts.
-   - **Hide Fallback Menu Bar Icon:** Natively hides the persistent Protection Override menu bar icon across all displays and reflows your menu bar cleanly.
-   - *(Optional)* Turn on **Start Invisibly at Login** so Disbar starts automatically after rebooting.
-4. **Optional Permission (System & App Protection Override):**
-   - Disbar does **not** need Screen Recording or administrator privileges, and hiding both the Live Activity and menu bar icon works with **zero permissions**.
-   - However, because macOS 27's native menu bar visibility API temporarily makes macOS ignore clicks on the menu bar clock, we recommend granting Disbar **System & App Protection Override** so clicking the clock still opens Notification Center:
-     1. Click **Grant Access...** in Disbar (or open **System Settings → Privacy & Security → System & App Protection Override**).
-     2. Toggle **Disbar** on (you can also turn off Disbar's own Live Activity switch if prompted, as Disbar will hide it automatically).
+3. **Follow the setup walkthrough.** Disbar explains each permission and opens the right System Settings page:
+   - **Full Disk Access (required):** macOS keeps its "Allow in the Menu Bar" list in a protected Control Center preferences file. Disbar needs access to mark the Protection Override icon as not allowed.
+   - **System & App Protection Override (recommended):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically. Disbar never moves your mouse.
+4. **Turn on the switches:**
+   - **Hide Live Activity (All Detected Apps):** hides the Protection Override Live Activity for every app that uses it, including apps you install later.
+   - **Hide Fallback Menu Bar Icon:** removes the leftover Protection Override menu bar icon.
+   - *(Optional)* **Start Invisibly at Login** so Disbar re-applies everything after a reboot.
 5. **Close the window:** Disbar keeps running completely invisibly with no Dock icon and no menu bar icon. Re-open `/Applications/Disbar.app` anytime to change settings.
 
 ---
@@ -32,9 +30,9 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 In macOS 27.3, apps granted **System & App Protection Override** (formerly *Accessibility* in earlier macOS versions) trigger a persistent Live Activity (and Dynamic Island pill on supported MacBook Pros). Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden through normal macOS settings.
 
 ### How Disbar Works
-- **Hide Live Activity:** Calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` to suppress the Live Activity for all detected apps immediately.
-- **Hide Fallback Menu Bar Icon:** Uses macOS 27's private `MenuBarClientCore` (`MBAssessmentModeAssertion`) to natively hide `AXVisualSupportAgent`'s menu bar extra across all connected displays and reflow the menu bar, with no overlay windows, no screen capture, and zero idle CPU usage. Dynamically keeps every other running app's menu bar icon visible.
-- **Clock → Notification Center:** When **System & App Protection Override** is granted to Disbar, it detects clicks on the menu bar clock (`com.apple.menuextra.clock`), lifts the assertion for ~80 ms to replay the click so Notification Center opens normally, and immediately restores hiding.
+- **Hide Live Activity:** calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` for every app macOS lists as a Protection Override client. Disbar follows the public unified log (`MenuBarAgent` Live Activity events) to catch new apps within a second or two, with a 15-second check as a backup.
+- **Hide Fallback Menu Bar Icon:** sets `NSStatusItem VisibleCC Item-0 = false` for `AXVisualSupportAgent` and adds it to Control Center's `trackedApplications` list (System Settings → Menu Bar → Allow in the Menu Bar) as not allowed. If the icon still shows, Disbar briefly marks it as allowed and then not allowed again while `MenuBarAgent` is running. `MenuBarAgent` treats that change as the user removing the icon, so no ⌘-drag is needed.
+- **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
 
 ---
@@ -81,7 +79,8 @@ spctl --assess --type execute --verbose=4 build/Disbar.app
 
 ## Credits
 
-- Native macOS 27 `MenuBarClientCore` visibility & clock-click passthrough technique inspired by [Hidden Bar (`consolelabs/hidden`)](https://github.com/consolelabs/hidden).
+- Control Center `trackedApplications` allowlist technique from u/JBMLHHT and the r/MacOSBeta community.
+- Live Activity log-watching approach inspired by [Dimble (`fif7y/dimble`)](https://github.com/fif7y/dimble).
 
 ## License
 

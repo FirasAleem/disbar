@@ -3,6 +3,65 @@ import ApplicationServices
 import Combine
 import SwiftUI
 
+@MainActor
+final class MenuBarHidingManager {
+    static let shared = MenuBarHidingManager()
+
+    private static let enabledKey = "coverMenuBarIconEnabled"
+    private static let setupCompleteKey = "onboardingCompletedV1"
+
+    private init() {}
+
+    var isEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            if newValue {
+                start()
+            } else {
+                ControlCenterMenuBarHider.shared.disableAndRestore()
+            }
+        }
+    }
+
+    var hasCompletedOnboarding: Bool {
+        get {
+            if UserDefaults.standard.bool(forKey: Self.setupCompleteKey) {
+                return true
+            }
+            // Existing users who already enabled hiding and granted FDA skip onboarding automatically
+            return isEnabled && ControlCenterMenuBarHider.shared.hasFullDiskAccess
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.setupCompleteKey)
+        }
+    }
+
+    var statusError: String? {
+        ControlCenterMenuBarHider.shared.statusError
+    }
+
+    func startIfEnabled(forceReapply: Bool = false) {
+        guard isEnabled else { return }
+        start(forceRestart: forceReapply)
+    }
+
+    func handleApplicationWillTerminate() {
+        // Keep Control Center preference intact across quits/reboots; only stop watchers.
+        ControlCenterMenuBarHider.shared.stopWatchers()
+    }
+
+    private func start(forceRestart: Bool = false) {
+        if ProtectionOverrideManager.isPrivateAPIAvailable {
+            ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(true)
+            if let bid = Bundle.main.bundleIdentifier {
+                ProtectionOverrideManager.setLiveActivityHidden(true, forClient: bid)
+            }
+        }
+        ControlCenterMenuBarHider.shared.start(forceRestart: forceRestart)
+    }
+}
+
 enum LoginItemManager {
     private static let label = "com.stuible.Disbar"
 
@@ -37,16 +96,31 @@ enum LoginItemManager {
     }
 }
 
+enum SystemSettingsLinks {
+    static func openFullDiskAccess() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    static func openProtectionOverride() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let isBackgroundLaunch = CommandLine.arguments.contains("--background")
+        let forceReapply = CommandLine.arguments.contains("--reapply")
 
-        if NativeMenuBarHider.shared.isEnabled {
-            NativeMenuBarHider.shared.start()
-        }
+        MenuBarHidingManager.shared.startIfEnabled(forceReapply: forceReapply)
 
         if !isBackgroundLaunch {
             showSettingsWindow()
@@ -54,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        NativeMenuBarHider.shared.stop()
+        MenuBarHidingManager.shared.handleApplicationWillTerminate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -69,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
-        let contentView = ContentView()
+        let contentView = RootView()
         let hosting = NSHostingController(rootView: contentView)
         let window = NSWindow(contentViewController: hosting)
         window.title = "Disbar"
@@ -84,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !NativeMenuBarHider.shared.isEnabled {
+        if !MenuBarHidingManager.shared.isEnabled {
             NSApp.terminate(nil)
         }
     }
@@ -101,10 +175,191 @@ struct DisbarMain {
     }
 }
 
-struct ContentView: View {
+struct RootView: View {
+    @State private var showingOnboarding = !MenuBarHidingManager.shared.hasCompletedOnboarding
+
+    var body: some View {
+        if showingOnboarding {
+            OnboardingView(onComplete: { enableNow in
+                MenuBarHidingManager.shared.hasCompletedOnboarding = true
+                if enableNow {
+                    if ProtectionOverrideManager.isPrivateAPIAvailable {
+                        ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(true)
+                    }
+                    LoginItemManager.setEnabled(true)
+                    MenuBarHidingManager.shared.isEnabled = true
+                }
+                showingOnboarding = false
+            })
+        } else {
+            SettingsView(onOpenPermissionsGuide: {
+                showingOnboarding = true
+            })
+        }
+    }
+}
+
+struct OnboardingView: View {
+    let onComplete: (_ enableNow: Bool) -> Void
+
+    @State private var fullDiskAccess = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+    @State private var axTrusted = AXIsProcessTrusted()
+
+    private let pollTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 48, height: 48)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Welcome to Disbar")
+                        .font(.title3.weight(.semibold))
+                    Text("Quick setup to hide macOS 27.3's Protection Override icon while keeping Focus, Live Activities, and Clock clicks working natively.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Divider()
+
+            // Step 1: Full Disk Access (Required)
+            PermissionStepCard(
+                stepNumber: 1,
+                title: "Full Disk Access",
+                badgeText: fullDiskAccess ? "Granted" : "Required",
+                badgeColor: fullDiskAccess ? .green : .orange,
+                isGranted: fullDiskAccess,
+                whyText: "macOS stores its \"Allow in the Menu Bar\" list inside a protected Control Center preferences file. Disbar needs Full Disk Access only to mark the Protection Override icon as disallowed and re-apply it after reboots.",
+                steps: [
+                    "Click \"Open Full Disk Access\" below.",
+                    "Find Disbar in the list (or click + and choose Disbar in Applications) and toggle it On.",
+                    "If macOS prompts you to Quit & Reopen Disbar, click Quit & Reopen."
+                ],
+                buttonTitle: "Open Full Disk Access",
+                action: { SystemSettingsLinks.openFullDiskAccess() }
+            )
+
+            // Step 2: System & App Protection Override (Recommended)
+            PermissionStepCard(
+                stepNumber: 2,
+                title: "System & App Protection Override",
+                badgeText: axTrusted ? "Granted" : "Recommended",
+                badgeColor: axTrusted ? .green : .blue,
+                isGranted: axTrusted,
+                whyText: "Disbar uses this only to check whether the icon is still showing (for example after a reboot). When it is, Disbar briefly re-toggles the allowlist so macOS removes it. Your mouse is never touched.",
+                steps: [
+                    "Click \"Open Protection Override\" below.",
+                    "Toggle Disbar On in System & App Protection Override.",
+                    "Prefer not to grant this? Skip it and ⌘-drag the icon off the menu bar yourself if it ever reappears."
+                ],
+                buttonTitle: "Open Protection Override",
+                action: { SystemSettingsLinks.openProtectionOverride() }
+            )
+
+            HStack {
+                Button("Skip to Settings") {
+                    onComplete(false)
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+
+                Spacer()
+
+                Button(fullDiskAccess ? "Finish & Hide Icon" : "Waiting for Full Disk Access...") {
+                    onComplete(true)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!fullDiskAccess)
+            }
+            .padding(.top, 2)
+        }
+        .padding(18)
+        .frame(width: 500)
+        .onReceive(pollTimer) { _ in
+            fullDiskAccess = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+            axTrusted = AXIsProcessTrusted()
+        }
+    }
+}
+
+struct PermissionStepCard: View {
+    let stepNumber: Int
+    let title: String
+    let badgeText: String
+    let badgeColor: Color
+    let isGranted: Bool
+    let whyText: String
+    let steps: [String]
+    let buttonTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: isGranted ? "checkmark.circle.fill" : "\(stepNumber).circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(isGranted ? .green : .accentColor)
+
+                    Text(title)
+                        .font(.body.weight(.semibold))
+
+                    Spacer()
+
+                    Text(badgeText)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(badgeColor.opacity(0.15))
+                        .foregroundStyle(badgeColor)
+                        .clipShape(Capsule())
+                }
+
+                Text(whyText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !isGranted {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(steps.enumerated()), id: \.offset) { idx, step in
+                            HStack(alignment: .top, spacing: 6) {
+                                Text("\(idx + 1).")
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Text(step)
+                                    .font(.caption)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    HStack {
+                        Spacer()
+                        Button(buttonTitle, action: action)
+                            .controlSize(.small)
+                    }
+                }
+            }
+            .padding(4)
+        }
+    }
+}
+
+struct SettingsView: View {
+    let onOpenPermissionsGuide: () -> Void
+
     @State private var clients: [DetectedClient] = []
-    @State private var hideIconEnabled = NativeMenuBarHider.shared.isEnabled
+    @State private var hideIconEnabled = MenuBarHidingManager.shared.isEnabled
     @State private var startAtLogin = LoginItemManager.isEnabled
+    @State private var fullDiskAccess = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+    @State private var controlCenterApplied = ControlCenterMenuBarHider.shared.isApplied
     @State private var axTrusted = AXIsProcessTrusted()
     @State private var hiderError: String?
 
@@ -173,7 +428,7 @@ struct ContentView: View {
                 .padding(4)
             }
 
-            // Option 2: Natively hide the fallback menu bar icon via MenuBarClientCore
+            // Option 2: Hide the fallback menu bar icon via Control Center allowlist
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle(isOn: Binding(
@@ -183,37 +438,63 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Hide Fallback Menu Bar Icon")
                                 .font(.body.weight(.medium))
-                            Text("Natively hides the Protection Override icon across all displays and reflows the menu bar.")
+                            Text("Updates macOS's Menu Bar allowlist and auto-reapplies after reboot. Focus, Live Activities, and Clock clicks work natively.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .toggleStyle(.switch)
-                    .disabled(!NativeMenuBarHider.shared.isAvailable)
 
-                    if !NativeMenuBarHider.shared.isAvailable {
-                        Text("MenuBarClientCore is unavailable on this macOS version.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    } else if let hiderError {
-                        Text(hiderError)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                    if !fullDiskAccess {
+                        HStack {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Full Disk Access is required to edit Control Center's Menu Bar allowlist.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Setup...") {
+                                onOpenPermissionsGuide()
+                            }
+                            .controlSize(.small)
+                        }
+                    } else if hideIconEnabled {
+                        HStack {
+                            Image(systemName: controlCenterApplied ? "checkmark.circle.fill" : "clock.fill")
+                                .foregroundStyle(controlCenterApplied ? .green : .secondary)
+                            Text(controlCenterApplied
+                                 ? "Allowlist applied. Auto-verifies on login & wake."
+                                 : "Applying allowlist...")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Reapply Now") {
+                                ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: true)
+                                refreshState()
+                            }
+                            .controlSize(.small)
+                        }
                     }
 
                     if !axTrusted {
                         HStack {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(.secondary)
-                            Text("Grant Accessibility so clicking the clock still opens Notification Center.")
+                            Text("Grant System & App Protection Override so Disbar can detect and remove the icon automatically.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button("Grant Access...") {
-                                requestAccessibility()
+                            Button("Setup...") {
+                                onOpenPermissionsGuide()
                             }
                             .controlSize(.small)
                         }
+                    }
+
+                    if let hiderError {
+                        Text(hiderError)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
                     }
 
                     Toggle("Start Invisibly at Login", isOn: Binding(
@@ -230,11 +511,16 @@ struct ContentView: View {
 
             HStack {
                 Text(hideIconEnabled
-                     ? "Closing this window keeps Disbar active invisibly (re-open app anytime to change settings)."
+                     ? "Closing this window keeps Disbar active invisibly."
                      : "Closing this window quits Disbar.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("Permissions...") {
+                    onOpenPermissionsGuide()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
                 Button {
                     refreshState()
                 } label: {
@@ -250,9 +536,21 @@ struct ContentView: View {
             refreshState()
         }
         .onReceive(trustPollTimer) { _ in
+            let nowFDA = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+            let nowApplied = ControlCenterMenuBarHider.shared.isApplied
             let nowTrusted = AXIsProcessTrusted()
-            let nowErr = NativeMenuBarHider.shared.statusError
-            if nowTrusted != axTrusted || nowErr != hiderError {
+            let nowErr = MenuBarHidingManager.shared.statusError
+
+            if nowFDA && !fullDiskAccess && hideIconEnabled {
+                ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: false)
+            }
+
+            if nowFDA != fullDiskAccess
+                || nowApplied != controlCenterApplied
+                || nowTrusted != axTrusted
+                || nowErr != hiderError {
+                fullDiskAccess = nowFDA
+                controlCenterApplied = nowApplied
                 axTrusted = nowTrusted
                 hiderError = nowErr
                 refreshState()
@@ -262,10 +560,12 @@ struct ContentView: View {
 
     private func refreshState() {
         clients = ProtectionOverrideManager.detectedClients()
+        fullDiskAccess = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+        controlCenterApplied = ControlCenterMenuBarHider.shared.isApplied
         axTrusted = AXIsProcessTrusted()
-        hideIconEnabled = NativeMenuBarHider.shared.isEnabled
+        hideIconEnabled = MenuBarHidingManager.shared.isEnabled
         startAtLogin = LoginItemManager.isEnabled
-        hiderError = NativeMenuBarHider.shared.statusError
+        hiderError = MenuBarHidingManager.shared.statusError
     }
 
     private func toggleAllLiveActivities(_ hidden: Bool) {
@@ -275,24 +575,7 @@ struct ContentView: View {
 
     private func toggleHideIcon(_ enabled: Bool) {
         hideIconEnabled = enabled
-        NativeMenuBarHider.shared.isEnabled = enabled
-        if enabled && ProtectionOverrideManager.isPrivateAPIAvailable {
-            ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(true)
-            if let bid = Bundle.main.bundleIdentifier {
-                ProtectionOverrideManager.setLiveActivityHidden(true, forClient: bid)
-            }
-        }
+        MenuBarHidingManager.shared.isEnabled = enabled
         refreshState()
-    }
-
-    private func requestAccessibility() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            refreshState()
-        }
     }
 }
