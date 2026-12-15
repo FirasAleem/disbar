@@ -6,11 +6,10 @@
 
 A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protection Override** Live Activity and fallback menu bar icon — without disabling SIP or leaving an icon in your Dock or menu bar.
 
----
 
-## Download & Install (Recommended)
+## Download & Install
 
-**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)** — signed with Developer ID & notarized by Apple (macOS 27.3+, Apple Silicon).
+**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)** —  (macOS 27.3+, Apple Silicon).
 
 1. **Unzip & install:** Unzip the download and drag `Disbar.app` into your **`/Applications`** folder.
    - *Important:* macOS 27 requires the app to live in `/Applications` so it can match app bundle IDs reliably.
