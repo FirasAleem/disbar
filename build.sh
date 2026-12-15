@@ -19,6 +19,7 @@ swiftc \
     -framework AppKit \
     -framework ApplicationServices \
     -framework CoreGraphics \
+    -framework QuartzCore \
     -framework ScreenCaptureKit \
     -framework SwiftUI \
     -framework Foundation \

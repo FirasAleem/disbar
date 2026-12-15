@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import QuartzCore
 import ScreenCaptureKit
 
 enum CoverStyle: String, CaseIterable, Identifiable {
@@ -30,12 +31,18 @@ final class MenuBarCoverController {
     private struct DisplayOverlay {
         let panel: NSPanel
         let view: CoverPatchView
-        var lastCapturedImage: CGImage?
+        var localRect: CGRect = .zero
+        var scale: CGFloat = 2.0
+        var cachedFilter: SCContentFilter?
+        var lastFilterRefresh: Date = .distantPast
     }
 
     private var overlaysByDisplay: [CGDirectDisplayID: DisplayOverlay] = [:]
     private var capturingDisplays: Set<CGDirectDisplayID> = []
-    private var timer: Timer?
+    private var refreshingFilters = false
+
+    private var layoutTimer: Timer?
+    private var captureTimer: Timer?
     private var observers: [NSObjectProtocol] = []
 
     var isEnabled: Bool = false {
@@ -88,20 +95,35 @@ final class MenuBarCoverController {
         pinAgentStatusItemPreferenceToFarLeft()
         registerObservers()
         updateOverlays()
+        refreshCachedFilters()
 
-        timer?.invalidate()
-        let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+        // Track icon position / screen layout at 5Hz (lightweight Accessibility query)
+        layoutTimer?.invalidate()
+        let lt = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.updateOverlays()
             }
         }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        RunLoop.main.add(lt, forMode: .common)
+        layoutTimer = lt
+
+        // Fast 30Hz underneath capture using cached SCContentFilters so Show Desktop / Space
+        // switch animations stay color-matched without flashing stale frames.
+        captureTimer?.invalidate()
+        let ct = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.captureAllDisplaysTick()
+            }
+        }
+        RunLoop.main.add(ct, forMode: .common)
+        captureTimer = ct
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        layoutTimer?.invalidate()
+        layoutTimer = nil
+        captureTimer?.invalidate()
+        captureTimer = nil
         for obs in observers {
             NotificationCenter.default.removeObserver(obs)
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
@@ -198,6 +220,7 @@ final class MenuBarCoverController {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             self?.updateOverlays()
+            self?.refreshCachedFilters()
         }
         return true
     }
@@ -278,7 +301,7 @@ final class MenuBarCoverController {
         view.autoresizingMask = [.width, .height]
         p.contentView = view
 
-        let created = DisplayOverlay(panel: p, view: view, lastCapturedImage: nil)
+        let created = DisplayOverlay(panel: p, view: view)
         overlaysByDisplay[displayID] = created
         return created
     }
@@ -295,6 +318,7 @@ final class MenuBarCoverController {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.updateOverlays()
+                self?.refreshCachedFilters()
             }
         })
 
@@ -305,6 +329,8 @@ final class MenuBarCoverController {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.updateOverlays()
+                self?.refreshCachedFilters()
+                self?.captureAllDisplaysTick()
             }
         })
     }
@@ -326,7 +352,6 @@ final class MenuBarCoverController {
             return
         }
 
-        // Identify the screen where AXExtrasMenuBar reported the icon
         let activeScreen = screens.first { screen in
             let qTop = primaryHeight - screen.frame.maxY
             let qRect = CGRect(x: screen.frame.minX, y: qTop, width: screen.frame.width, height: screen.frame.height)
@@ -338,13 +363,10 @@ final class MenuBarCoverController {
             return
         }
 
-        // Offset from the right edge of the active screen — macOS mirrors status items
-        // at the same right-edge offset on every display that has a menu bar.
         let rightOffset = activeScreen.frame.maxX - axRect.maxX
         let activeInferredBarHeight = activeScreen.frame.maxY - activeScreen.visibleFrame.maxY
         let defaultBarHeight = activeInferredBarHeight >= 20 ? activeInferredBarHeight : max(axRect.height + axRect.origin.y * 2, 24)
 
-        // Remove overlays for disconnected displays
         let currentDisplayIDs = Set(screens.compactMap { displayID(for: $0) })
         for (id, overlay) in overlaysByDisplay where !currentDisplayIDs.contains(id) {
             overlay.panel.orderOut(nil)
@@ -356,9 +378,12 @@ final class MenuBarCoverController {
         let insetRight: CGFloat = 5
         let coverWidth = max(16, ceil(axRect.width - insetRight))
 
+        var needsFilterRefresh = false
+        let now = Date()
+
         for screen in screens {
             guard let id = displayID(for: screen) else { continue }
-            let overlay = getOrCreateOverlay(for: id)
+            var overlay = getOrCreateOverlay(for: id)
 
             let screenInferredBarHeight = screen.frame.maxY - screen.visibleFrame.maxY
             let barHeight = screenInferredBarHeight >= 20 ? screenInferredBarHeight : defaultBarHeight
@@ -372,41 +397,38 @@ final class MenuBarCoverController {
                 overlay.panel.setFrame(desiredFrame, display: false)
             }
 
-            switch style {
-            case .underneath:
-                if let img = overlay.lastCapturedImage {
-                    overlay.view.configure(style: .underneath, image: img, color: customColor)
-                }
-                let localRect = CGRect(x: coverX - screen.frame.minX, y: 0, width: coverWidth, height: barHeight)
-                captureUnderneath(for: id, screen: screen, localRect: localRect)
+            overlay.localRect = CGRect(x: coverX - screen.frame.minX, y: 0, width: coverWidth, height: barHeight)
+            overlay.scale = screen.backingScaleFactor
+            if overlay.cachedFilter == nil || now.timeIntervalSince(overlay.lastFilterRefresh) > 3.0 {
+                needsFilterRefresh = true
+            }
+            overlaysByDisplay[id] = overlay
 
-            case .customColor:
-                overlay.view.configure(style: .customColor, image: nil, color: customColor)
+            if style == .customColor {
+                overlay.view.setSolidColor(customColor)
             }
 
             if !overlay.panel.isVisible {
                 overlay.panel.orderFrontRegardless()
             }
         }
+
+        if style == .underneath && needsFilterRefresh {
+            refreshCachedFilters()
+        }
     }
 
-    /// Captures the exact pixels directly underneath the menu bar on a specific display
-    /// by excluding MenuBarAgent, AXVisualSupportAgent, layer >= 24 windows, and our own overlays.
-    private func captureUnderneath(for displayID: CGDirectDisplayID, screen: NSScreen, localRect: CGRect) {
-        guard !capturingDisplays.contains(displayID) else { return }
-
-        let scale = screen.backingScaleFactor
+    /// Rebuilds the cached SCContentFilter for each display (excluding MenuBarAgent,
+    /// AXVisualSupportAgent, layer >= 24 windows, and our own overlays).
+    private func refreshCachedFilters() {
+        guard isEnabled, style == .underneath, !refreshingFilters else { return }
+        refreshingFilters = true
         let myPID = ProcessInfo.processInfo.processIdentifier
 
-        capturingDisplays.insert(displayID)
         Task { [weak self] in
-            defer {
-                self?.capturingDisplays.remove(displayID)
-            }
+            defer { self?.refreshingFilters = false }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) else { return }
-
                 let excluded = content.windows.filter { win in
                     let bid = win.owningApplication?.bundleIdentifier ?? ""
                     let pid = win.owningApplication?.processID ?? 0
@@ -417,59 +439,82 @@ final class MenuBarCoverController {
                     return false
                 }
 
-                let filter = SCContentFilter(display: scDisplay, excludingWindows: excluded)
-                let cfg = SCStreamConfiguration()
-                cfg.sourceRect = localRect
-                cfg.width = max(1, Int(ceil(localRect.width * scale)))
-                cfg.height = max(1, Int(ceil(localRect.height * scale)))
-                cfg.showsCursor = false
-
-                let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-                guard let self, var overlay = self.overlaysByDisplay[displayID] else { return }
-                overlay.lastCapturedImage = img
-                self.overlaysByDisplay[displayID] = overlay
-                if self.style == .underneath {
-                    overlay.view.configure(style: .underneath, image: img, color: self.customColor)
+                guard let self else { return }
+                let now = Date()
+                for scDisplay in content.displays {
+                    guard var overlay = self.overlaysByDisplay[scDisplay.displayID] else { continue }
+                    overlay.cachedFilter = SCContentFilter(display: scDisplay, excludingWindows: excluded)
+                    overlay.lastFilterRefresh = now
+                    self.overlaysByDisplay[scDisplay.displayID] = overlay
                 }
             } catch {
-                // Screen Recording permission not yet granted or capture failed
+                // Screen Recording permission not yet granted
+            }
+        }
+    }
+
+    /// Fast ~30Hz capture tick using cached SCContentFilters (no window enumeration IPC per frame).
+    private func captureAllDisplaysTick() {
+        guard isEnabled, style == .underneath else { return }
+
+        for (displayID, overlay) in overlaysByDisplay {
+            guard overlay.panel.isVisible,
+                  let filter = overlay.cachedFilter,
+                  !overlay.localRect.isEmpty,
+                  !capturingDisplays.contains(displayID) else {
+                continue
+            }
+
+            let cfg = SCStreamConfiguration()
+            cfg.sourceRect = overlay.localRect
+            cfg.width = max(1, Int(ceil(overlay.localRect.width * overlay.scale)))
+            cfg.height = max(1, Int(ceil(overlay.localRect.height * overlay.scale)))
+            cfg.showsCursor = false
+
+            capturingDisplays.insert(displayID)
+            Task { [weak self] in
+                defer { self?.capturingDisplays.remove(displayID) }
+                do {
+                    let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+                    guard let self, self.style == .underneath,
+                          let current = self.overlaysByDisplay[displayID] else { return }
+                    current.view.setImage(img)
+                } catch {
+                    // Filter may have gone stale (e.g. display reconfiguration) — refresh on next tick
+                    if let self, var current = self.overlaysByDisplay[displayID] {
+                        current.cachedFilter = nil
+                        self.overlaysByDisplay[displayID] = current
+                    }
+                }
             }
         }
     }
 }
 
 private final class CoverPatchView: NSView {
-    private let imageView = NSImageView()
-
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-
-        imageView.imageScaling = .scaleAxesIndependently
-        imageView.autoresizingMask = [.width, .height]
-        imageView.frame = bounds
-        addSubview(imageView)
+        layer?.contentsGravity = .resize
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(style: CoverStyle, image: CGImage?, color: NSColor) {
-        switch style {
-        case .customColor:
-            imageView.isHidden = true
-            layer?.backgroundColor = color.cgColor
+    func setImage(_ image: CGImage) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.contents = image
+        CATransaction.commit()
+    }
 
-        case .underneath:
-            if let image {
-                imageView.image = NSImage(cgImage: image, size: bounds.size)
-                imageView.isHidden = false
-                layer?.backgroundColor = NSColor.clear.cgColor
-            } else {
-                imageView.isHidden = true
-                layer?.backgroundColor = NSColor.clear.cgColor
-            }
-        }
+    func setSolidColor(_ color: NSColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = nil
+        layer?.backgroundColor = color.cgColor
+        CATransaction.commit()
     }
 }
