@@ -105,6 +105,26 @@ final class ControlCenterMenuBarHider {
         }
     }
 
+    /// Live check (needs Protection Override/Accessibility): is the Protection Override icon on screen right now?
+    nonisolated static func isIconVisibleNow() -> Bool? {
+        guard AXIsProcessTrusted() else { return nil }
+        return findVisibleAXVisualSupportIconFrame() != nil
+    }
+
+    /// Same as disableAndRestore, but waits for the restore to finish (used by Uninstall before quitting).
+    func restoreSynchronously() {
+        stopWatchers()
+        isApplied = false
+        let domain = controlCenterDomainPath
+        let target = targetBundleID
+        let key = statusItemKey
+        workQueue.sync {
+            Self.runProcess("/usr/bin/defaults", arguments: ["-currentHost", "delete", target, key])
+            _ = Self.removeFromTrackedApplications(domainPath: domain, targetBundleID: target)
+            Self.runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"])
+        }
+    }
+
     /// Verifies preferences, restarts MenuBarAgent if needed, and auto-removes the icon via Cmd-drag if still visible.
     /// A Live Activity started or the fallback icon was re-shown: hide immediately, then re-check
     /// shortly after (macOS registers the new client in DisplayInUseState a moment later).

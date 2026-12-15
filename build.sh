@@ -8,8 +8,20 @@ CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 
+SPARKLE_VERSION="2.11.0"
+SPARKLE_DIR="$ROOT_DIR/Vendor/Sparkle"
+FRAMEWORKS_DIR="$CONTENTS/Frameworks"
+
+# Fetch Sparkle (auto-updates) if it isn't vendored yet.
+if [[ ! -d "$SPARKLE_DIR/Sparkle.framework" ]]; then
+    mkdir -p "$SPARKLE_DIR"
+    curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
+        | tar -xJ -C "$SPARKLE_DIR"
+fi
+
 rm -rf "$APP_BUNDLE"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$FRAMEWORKS_DIR"
+ditto "$SPARKLE_DIR/Sparkle.framework" "$FRAMEWORKS_DIR/Sparkle.framework"
 
 cp "$ROOT_DIR/Info.plist" "$CONTENTS/Info.plist"
 if [[ -d "$ROOT_DIR/Assets/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>&1; then
@@ -37,9 +49,14 @@ swiftc \
     -framework CoreGraphics \
     -framework SwiftUI \
     -framework Foundation \
+    -framework ServiceManagement \
+    -F "$SPARKLE_DIR" \
+    -framework Sparkle \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     "$ROOT_DIR/Sources/ProtectionOverrideManager.swift" \
     "$ROOT_DIR/Sources/ControlCenterMenuBarHider.swift" \
     "$ROOT_DIR/Sources/LiveActivityLogWatcher.swift" \
+    "$ROOT_DIR/Sources/AppSupport.swift" \
     "$ROOT_DIR/Sources/DisbarApp.swift" \
     -o "$MACOS_DIR/$APP_NAME"
 
@@ -57,9 +74,17 @@ SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 echo "Signing with: $SIGN_IDENTITY"
 if [[ "$SIGN_IDENTITY" == Developer\ ID\ Application:* ]]; then
-    codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+    SIGN_FLAGS=(--force --options runtime --timestamp --sign "$SIGN_IDENTITY")
 else
-    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+    SIGN_FLAGS=(--force --sign "$SIGN_IDENTITY")
 fi
+# Sign Sparkle's nested helpers inside-out (per Sparkle's docs), then the app.
+SPK="$FRAMEWORKS_DIR/Sparkle.framework/Versions/B"
+codesign "${SIGN_FLAGS[@]}" "$SPK/XPCServices/Installer.xpc"
+codesign "${SIGN_FLAGS[@]}" --preserve-metadata=entitlements "$SPK/XPCServices/Downloader.xpc"
+codesign "${SIGN_FLAGS[@]}" "$SPK/Autoupdate"
+codesign "${SIGN_FLAGS[@]}" "$SPK/Updater.app"
+codesign "${SIGN_FLAGS[@]}" "$FRAMEWORKS_DIR/Sparkle.framework"
+codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE"
 
 echo "Built: $APP_BUNDLE"

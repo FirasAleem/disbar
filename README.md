@@ -9,19 +9,23 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 
 ## Download & Install
 
-**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)** (macOS 27.3+, Apple Silicon).
+**[Download the latest release (`Disbar.dmg`)](https://github.com/stuible/disbar/releases/latest)** (macOS 27.3+, Apple Silicon).
 
-1. **Unzip & install:** Unzip the download and drag `Disbar.app` into your **`/Applications`** folder.
-   - *Important:* macOS 27 requires the app to live in `/Applications` so it can match app bundle IDs reliably.
-2. **Open Disbar:** Launch `/Applications/Disbar.app`.
-3. **Follow the setup walkthrough.** Disbar explains each permission and opens the right System Settings page:
-   - **Full Disk Access (required):** macOS keeps its "Allow in the Menu Bar" list in a protected Control Center preferences file. Disbar needs access to mark the Protection Override icon as not allowed.
+Or with Homebrew:
+```bash
+brew install --cask stuible/tap/disbar
+```
+
+1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
+2. **Open Disbar** and follow the short setup:
+   - **Full Disk Access (required):** macOS keeps its "Allow in the Menu Bar" list in a protected Control Center preferences file, and Disbar needs access to mark the Protection Override icon as not allowed. As soon as you turn it on, Disbar turns everything on by itself. No restart is needed.
    - **System & App Protection Override (recommended):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically. Disbar never moves your mouse.
-4. **Turn on the switches:**
-   - **Hide Live Activity (All Detected Apps):** hides the Protection Override Live Activity for every app that uses it, including apps you install later.
-   - **Hide Fallback Menu Bar Icon:** removes the leftover Protection Override menu bar icon.
-   - *(Optional)* **Start Invisibly at Login** so Disbar re-applies everything after a reboot.
-5. **Close the window:** Disbar keeps running completely invisibly with no Dock icon and no menu bar icon. Re-open `/Applications/Disbar.app` anytime to change settings.
+3. **Check the status panel.** "Disbar is working" with three green checks means the Live Activities are hidden, the menu bar icon is hidden, and Disbar starts at login. Anything that still needs attention is listed there with a **Fix…** button.
+4. **Updates** install automatically. Use **Check for Updates…** to check now.
+5. **Close the window:** Disbar keeps running invisibly, with no Dock or menu bar icon. Reopen it from Applications anytime to change settings.
+
+### Uninstalling
+Open Disbar and click **Uninstall…**. Disbar puts the menu bar icon and Live Activities back the way macOS had them, removes itself from Login Items, and moves itself to the Trash.
 
 ---
 
@@ -65,7 +69,10 @@ open /Applications/Disbar.app
 2. `Apple Development:` keeps **System & App Protection Override** permission intact across local rebuilds.
 3. Ad-hoc (`-`): fallback if no certificate is installed (macOS will require re-granting permission after each rebuild).
 
-### Notarizing a Release Build
+### Publishing a Release
+`scripts/release.sh` builds the app, notarizes it, creates the DMG and zip, updates the Sparkle `appcast.xml`, and publishes the GitHub release. It uses the version in `Info.plist` and optional notes from `scripts/notes/<version>.md`. It needs a `notarytool` keychain profile (default `disbar-notary`) and Sparkle's EdDSA key in the keychain (`generate_keys --account disbar`).
+
+### Notarizing a Release Build Manually
 If you have a `Developer ID Application` certificate and a `notarytool` keychain profile configured:
 ```bash
 ./build.sh

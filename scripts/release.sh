@@ -1,0 +1,92 @@
+#!/bin/bash
+# Builds, notarizes and publishes a Disbar release.
+#   ./scripts/release.sh            # uses the version in Info.plist
+# Needs: Developer ID cert, notarytool keychain profile "disbar-notary",
+#        Sparkle EdDSA key in the keychain (account "disbar"), gh CLI.
+# Release notes: scripts/notes/<version>.md (optional).
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT_DIR"
+
+VERSION="$(plutil -extract CFBundleShortVersionString raw Info.plist)"
+BUILD="$(plutil -extract CFBundleVersion raw Info.plist)"
+TAG="v$VERSION"
+PROFILE="${NOTARY_PROFILE:-disbar-notary}"
+DIST="$ROOT_DIR/dist"
+SPARKLE_BIN="$ROOT_DIR/Vendor/Sparkle/bin"
+REPO="stuible/disbar"
+
+echo "==> Building Disbar $VERSION ($BUILD)"
+./build.sh
+APP="$ROOT_DIR/build/Disbar.app"
+
+rm -rf "$DIST"; mkdir -p "$DIST"
+
+echo "==> Notarizing app"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$DIST/notary.zip"
+xcrun notarytool submit "$DIST/notary.zip" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$APP"
+rm "$DIST/notary.zip"
+
+echo "==> Packaging zip (Sparkle updates + Homebrew)"
+ZIP="$DIST/Disbar-$VERSION.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+echo "==> Packaging DMG (drag to Applications)"
+STAGE="$(mktemp -d)"
+ditto "$APP" "$STAGE/Disbar.app"
+ln -s /Applications "$STAGE/Applications"
+DMG="$DIST/Disbar-$VERSION.dmg"
+hdiutil create -volname "Disbar" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+rm -rf "$STAGE"
+SIGN_IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application:/ { print $2; exit }')"
+codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$DMG"
+
+echo "==> Updating appcast.xml"
+SIG_ATTRS="$("$SPARKLE_BIN/sign_update" --account disbar "$ZIP")"
+LENGTH="$(stat -f%z "$ZIP")"
+PUBDATE="$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
+URL="https://github.com/$REPO/releases/download/$TAG/Disbar-$VERSION.zip"
+NOTES_URL="https://github.com/$REPO/releases/tag/$TAG"
+ITEM="    <item>
+      <title>Disbar $VERSION</title>
+      <pubDate>$PUBDATE</pubDate>
+      <sparkle:version>$BUILD</sparkle:version>
+      <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>$NOTES_URL</sparkle:releaseNotesLink>
+      <enclosure url=\"$URL\" $SIG_ATTRS type=\"application/octet-stream\"/>
+    </item>"
+if [[ ! -f appcast.xml ]]; then
+    cat > appcast.xml <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Disbar</title>
+    <link>https://raw.githubusercontent.com/$REPO/main/appcast.xml</link>
+<!-- ITEMS -->
+  </channel>
+</rss>
+EOF
+fi
+python3 - "$ITEM" <<'PY'
+import sys
+s = open("appcast.xml").read()
+s = s.replace("<!-- ITEMS -->", "<!-- ITEMS -->\n" + sys.argv[1], 1)
+open("appcast.xml", "w").write(s)
+PY
+
+echo "==> Publishing GitHub release $TAG"
+NOTES="scripts/notes/$VERSION.md"
+if [[ -f "$NOTES" ]]; then NOTES_ARGS=(--notes-file "$NOTES"); else NOTES_ARGS=(--generate-notes); fi
+gh release create "$TAG" "$DMG" "$ZIP" --repo "$REPO" --title "Disbar $TAG" "${NOTES_ARGS[@]}" --target main
+
+# The appcast goes live only after the release assets exist.
+git add appcast.xml
+git commit -m "Appcast: $TAG"
+git push origin main
+
+echo "==> Done. Homebrew cask: version $VERSION, sha256 $(shasum -a 256 "$ZIP" | awk '{print $1}')"

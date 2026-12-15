@@ -41,6 +41,12 @@ final class MenuBarHidingManager {
         ControlCenterMenuBarHider.shared.statusError
     }
 
+    /// First-run default: hide Live Activities, hide the icon, start at login.
+    func enableEverything() {
+        LoginItemManager.setEnabled(true)
+        if !isEnabled { isEnabled = true } else { start() }
+    }
+
     func startIfEnabled(forceReapply: Bool = false) {
         guard isEnabled else { return }
         start(forceRestart: forceReapply)
@@ -59,40 +65,6 @@ final class MenuBarHidingManager {
             }
         }
         ControlCenterMenuBarHider.shared.start(forceRestart: forceRestart)
-    }
-}
-
-enum LoginItemManager {
-    private static let label = "com.stuible.Disbar"
-
-    private static var plistURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/LaunchAgents/\(label).plist")
-    }
-
-    static var isEnabled: Bool {
-        FileManager.default.fileExists(atPath: plistURL.path)
-    }
-
-    static func setEnabled(_ enabled: Bool) {
-        if !enabled {
-            try? FileManager.default.removeItem(at: plistURL)
-            return
-        }
-
-        guard let execPath = Bundle.main.executablePath else { return }
-        let dict: [String: Any] = [
-            "Label": label,
-            "ProgramArguments": [execPath, "--background"],
-            "RunAtLoad": true,
-            "KeepAlive": false
-        ]
-
-        let dir = plistURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let data = try? PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0) {
-            try? data.write(to: plistURL, options: .atomic)
-        }
     }
 }
 
@@ -117,8 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let isBackgroundLaunch = CommandLine.arguments.contains("--background")
+        let isBackgroundLaunch = CommandLine.arguments.contains("--background") || LoginItemManager.wasLaunchedAtLogin
         let forceReapply = CommandLine.arguments.contains("--reapply")
+
+        if AppMover.moveToApplicationsIfNeeded() { return }
+        LoginItemManager.migrateLegacyLaunchAgent()
+        _ = UpdaterManager.shared
 
         MenuBarHidingManager.shared.startIfEnabled(forceReapply: forceReapply)
 
@@ -183,11 +159,7 @@ struct RootView: View {
             OnboardingView(onComplete: { enableNow in
                 MenuBarHidingManager.shared.hasCompletedOnboarding = true
                 if enableNow {
-                    if ProtectionOverrideManager.isPrivateAPIAvailable {
-                        ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(true)
-                    }
-                    LoginItemManager.setEnabled(true)
-                    MenuBarHidingManager.shared.isEnabled = true
+                    MenuBarHidingManager.shared.enableEverything()
                 }
                 showingOnboarding = false
             })
@@ -238,7 +210,7 @@ struct OnboardingView: View {
                 steps: [
                     "Click \"Open Full Disk Access\" below.",
                     "Find Disbar in the list (or click + and choose Disbar in Applications) and toggle it On.",
-                    "If macOS prompts you to Quit & Reopen Disbar, click Quit & Reopen."
+                    "That's it. Disbar notices right away and turns everything on. If macOS offers to Quit & Reopen Disbar, either choice is fine."
                 ],
                 buttonTitle: "Open Full Disk Access",
                 action: { SystemSettingsLinks.openFullDiskAccess() }
@@ -270,7 +242,7 @@ struct OnboardingView: View {
 
                 Spacer()
 
-                Button(fullDiskAccess ? "Finish & Hide Icon" : "Waiting for Full Disk Access...") {
+                Button(fullDiskAccess ? "Done" : "Waiting for Full Disk Access...") {
                     onComplete(true)
                 }
                 .buttonStyle(.borderedProminent)
@@ -280,8 +252,18 @@ struct OnboardingView: View {
         }
         .padding(18)
         .frame(width: 500)
+        .onAppear {
+            if fullDiskAccess && !UserDefaults.standard.bool(forKey: "onboardingCompletedV1") {
+                MenuBarHidingManager.shared.enableEverything()
+            }
+        }
         .onReceive(pollTimer) { _ in
-            fullDiskAccess = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+            let nowFDA = ControlCenterMenuBarHider.shared.hasFullDiskAccess
+            if nowFDA && !fullDiskAccess {
+                // Granted: turn everything on immediately (no Quit & Reopen needed).
+                MenuBarHidingManager.shared.enableEverything()
+            }
+            fullDiskAccess = nowFDA
             axTrusted = AXIsProcessTrusted()
         }
     }
@@ -362,6 +344,32 @@ struct SettingsView: View {
     @State private var controlCenterApplied = ControlCenterMenuBarHider.shared.isApplied
     @State private var axTrusted = AXIsProcessTrusted()
     @State private var hiderError: String?
+    @State private var tick = 0
+    @State private var loginNeedsApproval = LoginItemManager.needsApproval
+    @State private var iconVisible: Bool? = nil
+    @ObservedObject private var updater = UpdaterManager.shared
+
+    private var liveActivityStatus: StatusChecklist.Item {
+        if !ProtectionOverrideManager.isPrivateAPIAvailable { return .init(.bad, "Live Activities: not supported on this macOS version") }
+        if clients.isEmpty { return .init(.good, "Live Activities: no apps using Protection Override yet") }
+        if allLiveActivitiesHidden { return .init(.good, "Live Activities hidden for all \(clients.count) apps") }
+        return .init(.warn, "Live Activities hidden for \(hiddenCount) of \(clients.count) apps")
+    }
+
+    private var iconStatus: StatusChecklist.Item {
+        if !fullDiskAccess { return .init(.bad, "Menu bar icon: needs Full Disk Access", fixable: true) }
+        if !hideIconEnabled { return .init(.warn, "Menu bar icon: hiding is turned off") }
+        if iconVisible == true { return .init(.warn, "Menu bar icon: still visible, removing…") }
+        if !controlCenterApplied { return .init(.warn, "Menu bar icon: applying…") }
+        if iconVisible == nil { return .init(.good, "Menu bar icon hidden (grant Protection Override to auto-verify)", fixable: true) }
+        return .init(.good, "Menu bar icon hidden")
+    }
+
+    private var loginStatus: StatusChecklist.Item {
+        if startAtLogin { return .init(.good, "Starts automatically at login") }
+        if loginNeedsApproval { return .init(.warn, "Start at login needs approval in Login Items") }
+        return .init(.warn, "Won't start at login, so hiding stops after a restart")
+    }
 
     private let trustPollTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
 
@@ -391,6 +399,13 @@ struct SettingsView: View {
             }
 
             Divider()
+
+            StatusChecklist(
+                liveActivities: liveActivityStatus,
+                icon: iconStatus,
+                loginItem: loginStatus,
+                onFix: onOpenPermissionsGuide
+            )
 
             // Option 1: Hide Live Activity immediately for all detected apps
             GroupBox {
@@ -500,11 +515,23 @@ struct SettingsView: View {
                     Toggle("Start Invisibly at Login", isOn: Binding(
                         get: { startAtLogin },
                         set: { val in
-                            startAtLogin = val
                             LoginItemManager.setEnabled(val)
+                            startAtLogin = LoginItemManager.isEnabled
+                            loginNeedsApproval = LoginItemManager.needsApproval
                         }
                     ))
                     .controlSize(.small)
+
+                    if loginNeedsApproval {
+                        HStack {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text("macOS needs you to allow Disbar in Login Items.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Open Login Items") { LoginItemManager.openLoginItemsSettings() }
+                                .controlSize(.small)
+                        }
+                    }
                 }
                 .padding(4)
             }
@@ -516,8 +543,19 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Permissions...") {
+                Button("Check for Updates…") {
+                    UpdaterManager.shared.checkForUpdates()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .disabled(!updater.canCheckForUpdates)
+                Button("Permissions…") {
                     onOpenPermissionsGuide()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                Button("Uninstall…") {
+                    Uninstaller.confirmAndUninstall()
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
@@ -540,6 +578,8 @@ struct SettingsView: View {
             let nowApplied = ControlCenterMenuBarHider.shared.isApplied
             let nowTrusted = AXIsProcessTrusted()
             let nowErr = MenuBarHidingManager.shared.statusError
+            tick += 1
+            if tick % 3 == 0 { refreshState() }
 
             if nowFDA && !fullDiskAccess && hideIconEnabled {
                 ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: false)
@@ -566,6 +606,11 @@ struct SettingsView: View {
         hideIconEnabled = MenuBarHidingManager.shared.isEnabled
         startAtLogin = LoginItemManager.isEnabled
         hiderError = MenuBarHidingManager.shared.statusError
+        loginNeedsApproval = LoginItemManager.needsApproval
+        DispatchQueue.global(qos: .utility).async {
+            let visible = ControlCenterMenuBarHider.isIconVisibleNow()
+            DispatchQueue.main.async { iconVisible = visible }
+        }
     }
 
     private func toggleAllLiveActivities(_ hidden: Bool) {
@@ -577,5 +622,55 @@ struct SettingsView: View {
         hideIconEnabled = enabled
         MenuBarHidingManager.shared.isEnabled = enabled
         refreshState()
+    }
+}
+
+struct StatusChecklist: View {
+    struct Item {
+        enum Level { case good, warn, bad }
+        let level: Level
+        let text: String
+        let fixable: Bool
+        init(_ level: Level, _ text: String, fixable: Bool = false) {
+            self.level = level; self.text = text; self.fixable = fixable
+        }
+    }
+
+    let liveActivities: Item
+    let icon: Item
+    let loginItem: Item
+    let onFix: () -> Void
+
+    private var allGood: Bool {
+        [liveActivities, icon, loginItem].allSatisfy { $0.level == .good }
+    }
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(allGood ? "Disbar is working" : "Disbar needs attention")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(allGood ? Color.green : Color.orange)
+                row(liveActivities)
+                row(icon)
+                row(loginItem)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(4)
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ item: Item) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: item.level == .good ? "checkmark.circle.fill"
+                  : item.level == .warn ? "exclamationmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(item.level == .good ? Color.green : item.level == .warn ? Color.orange : Color.red)
+            Text(item.text).font(.caption)
+            Spacer()
+            if item.fixable {
+                Button("Fix…", action: onFix).controlSize(.mini)
+            }
+        }
     }
 }
