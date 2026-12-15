@@ -52,7 +52,8 @@ final class ControlCenterMenuBarHider {
         return (try? FileManager.default.contentsOfDirectory(atPath: controlCenterPrefsDir.path)) != nil
     }
 
-    func start(forceRestart: Bool = false) {
+    func start(forceRestart: Bool = false, launchedAtLogin: Bool = false) {
+        if launchedAtLogin { restartFirstUntil = Date().addingTimeInterval(120) }
         guard !isRunning else {
             if forceRestart { ensureHidden(forceRestart: true) }
             return
@@ -172,24 +173,46 @@ final class ControlCenterMenuBarHider {
             withBundleIdentifier: "com.apple.MenuBarAgent"
         ).first?.processIdentifier
 
+        // Escalation: the live allowed->disallowed flip can go unnoticed by MenuBarAgent (seen right
+        // after login, while other login items are still registering status items). The prefs on disk
+        // are correct, so nothing above would restart MenuBarAgent and the icon stays forever. Once the
+        // flip has failed, restart MenuBarAgent (what Reapply does) so it re-reads isAllowed=false.
+        let mayEscalate = !forceRestart
+            && consecutiveDragFailures >= 2
+            && AXIsProcessTrusted()
+            && Date().timeIntervalSince(lastMenuBarRestart) > escalationInterval
+
         workQueue.async { [weak self] in
+            // Re-check on screen right before escalating so a stale flag never triggers a restart.
+            let escalate = mayEscalate && Self.findVisibleAXVisualSupportIconFrame() != nil
             let result = Self.applyIfNeeded(
                 domainPath: domain,
                 targetBundleID: target,
                 statusItemKey: key,
-                forceRestart: forceRestart,
-                allowRestart: canRestart
+                forceRestart: forceRestart || escalate,
+                allowRestart: canRestart || escalate
             )
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isApplying = false
+                if mayEscalate && !escalate {
+                    // Icon is gone (or AX can't see it): stand down.
+                    self.consecutiveDragFailures = 0
+                    self.restartEscalations = 0
+                    self.iconCurrentlyVisible = false
+                }
                 switch result {
                 case .alreadyApplied, .applied:
                     self.isApplied = true
                     self.statusError = nil
                     if case .applied(let restarted) = result, restarted {
                         self.lastMenuBarRestart = Date()
+                        if escalate {
+                            // Give the live flip fresh attempts against the new MenuBarAgent.
+                            self.restartEscalations += 1
+                            self.consecutiveDragFailures = 0
+                        }
                     }
                     self.removeIconIfVisible(
                         manual: forceRestart,
@@ -206,6 +229,27 @@ final class ControlCenterMenuBarHider {
     // MARK: - Automated Cmd-Drag Icon Removal
 
     private var consecutiveDragFailures = 0
+    /// MenuBarAgent restarts triggered automatically because the icon wouldn't go away; drives backoff.
+    private var restartEscalations = 0
+
+    /// 30s, 60s, 2m, 4m ... capped at 15 minutes between automatic MenuBarAgent restarts.
+    private var escalationInterval: TimeInterval {
+        min(30 * pow(2, Double(restartEscalations)), 15 * 60)
+    }
+
+    /// After this long without an attempt, a run of failed live flips is forgotten and retried.
+    private let dragFailureCooldown: TimeInterval = 120
+
+    /// The icon must stay on screen this long before an automatic attempt, so we don't race
+    /// MenuBarAgent while it is still registering status items (e.g. right after login).
+    private let iconSettleDelay: TimeInterval = 3
+
+    /// Shorter settle for the post-login restart path (a restart isn't sensitive to that race).
+    private let loginSettleDelay: TimeInterval = 1.5
+
+    /// Until this time (set when launched at login), the first automatic removal restarts
+    /// MenuBarAgent directly instead of trying the live flip.
+    private var restartFirstUntil: Date?
 
     /// If AXVisualSupportAgent's icon is genuinely visible, removes it the way macOS expects:
     /// MenuBarAgent only treats a Cmd-drag-off as a *removal* (and persists isAllowed=false +
@@ -218,13 +262,19 @@ final class ControlCenterMenuBarHider {
         guard isRunning || manual else { return }
         guard AXIsProcessTrusted() else { return }
         guard !isDragging else { return }
-        if manual { consecutiveDragFailures = 0 }
+        if manual || Date().timeIntervalSince(lastDragAttempt) > dragFailureCooldown {
+            consecutiveDragFailures = 0
+        }
         // At most 2 consecutive failed automatic attempts, spaced >= 8s apart.
         guard manual || (consecutiveDragFailures < 2 && Date().timeIntervalSince(lastDragAttempt) > 8) else { return }
 
         isDragging = true
         let domain = controlCenterDomainPath
         let target = targetBundleID
+        // Right after login the live flip has never worked (MenuBarAgent ignores the change), but a
+        // MenuBarAgent restart always does: skip straight to it, after a shorter settle.
+        let restartFirst = !manual && (restartFirstUntil.map { Date() < $0 } ?? false)
+        let settle = manual ? 0 : (restartFirst ? loginSettleDelay : iconSettleDelay)
 
         workQueue.async { [weak self] in
             // Wait for a restarted MenuBarAgent to come back.
@@ -237,25 +287,49 @@ final class ControlCenterMenuBarHider {
                 }
             }
 
-            // Wait for the icon to be visible and settled (same position on 3 consecutive samples).
+            // Wait for the icon to be visible and settled: same position on 3 consecutive samples,
+            // and continuously on screen for `settle` seconds (automatic attempts only).
             var stable: CGRect?
             var prev: CGRect?
             var count = 0
-            let deadline = Date().addingTimeInterval(oldPID != nil ? 6 : 1)
+            var firstSeen: Date?
+            let deadline = Date().addingTimeInterval((oldPID != nil ? 6 : 1) + settle)
             while Date() < deadline {
                 if let f = Self.findVisibleAXVisualSupportIconFrame() {
+                    if firstSeen == nil { firstSeen = Date() }
                     if let p = prev, abs(p.midX - f.midX) < 1, abs(p.midY - f.midY) < 1 {
                         count += 1
-                        if count >= 2 { stable = f; break }
+                        if count >= 2, let firstSeen, Date().timeIntervalSince(firstSeen) >= settle {
+                            stable = f; break
+                        }
                     } else { count = 0 }
                     prev = f
-                } else { prev = nil; count = 0 }
+                } else { prev = nil; count = 0; firstSeen = nil }
                 Thread.sleep(forTimeInterval: 0.15)
             }
 
             var removed = false
             var attempted = false
-            if stable != nil {
+            var restarted = false
+            if stable != nil, restartFirst {
+                attempted = true
+                restarted = true
+                let before = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first?.processIdentifier
+                Self.runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"])
+                let pidDeadline = Date().addingTimeInterval(5)
+                while Date() < pidDeadline {
+                    if let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first?.processIdentifier,
+                       pid != before { break }
+                    Thread.sleep(forTimeInterval: 0.08)
+                }
+                // Let status items re-register, then confirm the icon stayed away.
+                Thread.sleep(forTimeInterval: 2.0)
+                let verifyDeadline = Date().addingTimeInterval(2)
+                while Date() < verifyDeadline {
+                    if Self.findVisibleAXVisualSupportIconFrame() == nil { removed = true; break }
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
+            } else if stable != nil {
                 attempted = true
                 // Live allowed -> disallowed transition. MenuBarAgent only unregisters the
                 // icon's scene when it observes this change while running (no restart, no mouse).
@@ -273,9 +347,15 @@ final class ControlCenterMenuBarHider {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isDragging = false
+                if restarted {
+                    // One shot: if this didn't work, fall back to the normal flip/escalation path.
+                    self.restartFirstUntil = nil
+                    self.lastMenuBarRestart = Date()
+                }
                 if attempted {
                     self.lastDragAttempt = Date()
                     self.consecutiveDragFailures = removed ? 0 : self.consecutiveDragFailures + 1
+                    if removed { self.restartEscalations = 0 }
                 }
                 self.iconCurrentlyVisible = attempted && !removed
             }

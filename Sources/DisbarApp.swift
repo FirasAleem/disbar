@@ -47,9 +47,9 @@ final class MenuBarHidingManager {
         if !isEnabled { isEnabled = true } else { start() }
     }
 
-    func startIfEnabled(forceReapply: Bool = false) {
+    func startIfEnabled(forceReapply: Bool = false, launchedAtLogin: Bool = false) {
         guard isEnabled else { return }
-        start(forceRestart: forceReapply)
+        start(forceRestart: forceReapply, launchedAtLogin: launchedAtLogin)
     }
 
     func handleApplicationWillTerminate() {
@@ -57,14 +57,14 @@ final class MenuBarHidingManager {
         ControlCenterMenuBarHider.shared.stopWatchers()
     }
 
-    private func start(forceRestart: Bool = false) {
+    private func start(forceRestart: Bool = false, launchedAtLogin: Bool = false) {
         if ProtectionOverrideManager.isPrivateAPIAvailable {
             ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(true)
             if let bid = Bundle.main.bundleIdentifier {
                 ProtectionOverrideManager.setLiveActivityHidden(true, forClient: bid)
             }
         }
-        ControlCenterMenuBarHider.shared.start(forceRestart: forceRestart)
+        ControlCenterMenuBarHider.shared.start(forceRestart: forceRestart, launchedAtLogin: launchedAtLogin)
     }
 }
 
@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         LoginItemManager.migrateLegacyLaunchAgent()
         _ = UpdaterManager.shared
 
-        MenuBarHidingManager.shared.startIfEnabled(forceReapply: forceReapply)
+        MenuBarHidingManager.shared.startIfEnabled(forceReapply: forceReapply, launchedAtLogin: isBackgroundLaunch)
 
         if !isBackgroundLaunch {
             showSettingsWindow()
