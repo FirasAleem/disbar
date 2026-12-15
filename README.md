@@ -13,6 +13,7 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 
 Or with Homebrew:
 ```bash
+brew trust stuible/tap   # newer Homebrew asks you to trust third-party taps once
 brew install --cask stuible/tap/disbar
 ```
 
