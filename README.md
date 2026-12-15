@@ -8,14 +8,10 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 
 ## Download
 
-**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)**
+**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)** — signed with Developer ID & notarized by Apple.
 
 1. Unzip and drag `Disbar.app` into `/Applications` (required so macOS 27 matches bundle IDs reliably).
-2. If macOS Gatekeeper blocks the first launch (not notarized with a Developer ID), run:
-   ```bash
-   xattr -cr /Applications/Disbar.app
-   open /Applications/Disbar.app
-   ```
+2. Open `/Applications/Disbar.app` and enable the toggles.
 
 ## Why?
 

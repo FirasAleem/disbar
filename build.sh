@@ -54,15 +54,23 @@ swiftc \
     "$ROOT_DIR/Sources/DisbarApp.swift" \
     -o "$MACOS_DIR/$APP_NAME"
 
-# Prefer a real Apple Development / Developer ID certificate so macOS TCC permissions
-# (Accessibility & Screen Recording) persist across rebuilds. Fall back to ad-hoc ("-").
+# Prefer Developer ID Application (supports hardened runtime & notarization),
+# then Apple Development (keeps TCC permissions across rebuilds), else ad-hoc ("-").
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
     SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
-        | awk -F'"' '/Apple Development:|Developer ID Application:/ { print $2; exit }')"
+        | awk -F'"' '/Developer ID Application:/ { print $2; exit }')"
+fi
+if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/Apple Development:/ { print $2; exit }')"
 fi
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 echo "Signing with: $SIGN_IDENTITY"
-codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+if [[ "$SIGN_IDENTITY" == Developer\ ID\ Application:* ]]; then
+    codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+else
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+fi
 
 echo "Built: $APP_BUNDLE"
