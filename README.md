@@ -6,6 +6,17 @@
 
 A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protection Override** Live Activity and fallback menu bar icon — without disabling SIP or leaving an icon in your Dock or menu bar.
 
+## Download
+
+**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)**
+
+1. Unzip and drag `Disbar.app` into `/Applications` (required so macOS 27 matches bundle IDs reliably).
+2. If macOS Gatekeeper blocks the first launch (not notarized with a Developer ID), run:
+   ```bash
+   xattr -cr /Applications/Disbar.app
+   open /Applications/Disbar.app
+   ```
+
 ## Why?
 
 In macOS 27.3 (Golden Gate), apps with Accessibility / System & App Protection Override privileges trigger a persistent Live Activity (and Dynamic Island pill on supported MacBook Pros). Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden by AppKit or menu bar managers.
