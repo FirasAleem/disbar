@@ -12,7 +12,19 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$ROOT_DIR/Info.plist" "$CONTENTS/Info.plist"
-if [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
+if [[ -d "$ROOT_DIR/Assets/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>&1; then
+    xcrun actool "$ROOT_DIR/Assets/AppIcon.icon" \
+        --compile "$RESOURCES_DIR" \
+        --output-format human-readable-text \
+        --output-partial-info-plist "$(mktemp -t disbar_actool)" \
+        --app-icon AppIcon \
+        --include-all-app-icons \
+        --enable-on-demand-resources NO \
+        --development-region en \
+        --target-device mac \
+        --minimum-deployment-target 27.3 \
+        --platform macosx >/dev/null
+elif [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
     cp "$ROOT_DIR/Assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
