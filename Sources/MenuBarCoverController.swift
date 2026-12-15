@@ -19,19 +19,24 @@ enum CoverStyle: String, CaseIterable, Identifiable {
 }
 
 /// Tracks the AXVisualSupportAgent menu bar item via Accessibility API and renders an opaque
-/// cover panel directly above it (layer 26, above MenuBarAgent's layer 24 and below popup menus at 101).
+/// cover panel directly above it on EVERY connected display (layer 26, above MenuBarAgent's
+/// layer 24 and below popup menus at layer 101).
 @MainActor
 final class MenuBarCoverController {
     static let shared = MenuBarCoverController()
 
     private let agentBundleID = "com.apple.accessibility.AXVisualSupportAgent"
-    private var panel: NSPanel?
-    private var coverView: CoverPatchView?
+
+    private struct DisplayOverlay {
+        let panel: NSPanel
+        let view: CoverPatchView
+        var lastCapturedImage: CGImage?
+    }
+
+    private var overlaysByDisplay: [CGDirectDisplayID: DisplayOverlay] = [:]
+    private var capturingDisplays: Set<CGDirectDisplayID> = []
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
-
-    private var lastCapturedImage: CGImage?
-    private var isCapturing = false
 
     var isEnabled: Bool = false {
         didSet {
@@ -47,7 +52,7 @@ final class MenuBarCoverController {
     var style: CoverStyle = .underneath {
         didSet {
             UserDefaults.standard.set(style.rawValue, forKey: "coverMenuBarStyle")
-            updateOverlay()
+            updateOverlays()
         }
     }
 
@@ -57,7 +62,7 @@ final class MenuBarCoverController {
                 let comps = [srgb.redComponent, srgb.greenComponent, srgb.blueComponent, srgb.alphaComponent]
                 UserDefaults.standard.set(comps, forKey: "coverMenuBarCustomColor")
             }
-            updateOverlay()
+            updateOverlays()
         }
     }
 
@@ -81,18 +86,13 @@ final class MenuBarCoverController {
         }
 
         pinAgentStatusItemPreferenceToFarLeft()
-
-        if panel == nil {
-            createPanel()
-        }
-
         registerObservers()
-        updateOverlay()
+        updateOverlays()
 
         timer?.invalidate()
         let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.updateOverlay()
+                self?.updateOverlays()
             }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -107,7 +107,7 @@ final class MenuBarCoverController {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
         }
         observers.removeAll()
-        panel?.orderOut(nil)
+        hideAllPanels()
     }
 
     func pinAgentStatusItemPreferenceToFarLeft() {
@@ -156,7 +156,7 @@ final class MenuBarCoverController {
             return true
         }
 
-        panel?.orderOut(nil)
+        hideAllPanels()
 
         let startPt = CGPoint(x: iconMidX, y: iconMidY)
         let endPt = CGPoint(x: targetX, y: iconMidY)
@@ -197,7 +197,7 @@ final class MenuBarCoverController {
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            self?.updateOverlay()
+            self?.updateOverlays()
         }
         return true
     }
@@ -248,7 +248,17 @@ final class MenuBarCoverController {
         return fallbackRect
     }
 
-    private func createPanel() {
+    private func hideAllPanels() {
+        for overlay in overlaysByDisplay.values {
+            overlay.panel.orderOut(nil)
+        }
+    }
+
+    private func getOrCreateOverlay(for displayID: CGDirectDisplayID) -> DisplayOverlay {
+        if let existing = overlaysByDisplay[displayID] {
+            return existing
+        }
+
         let p = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 32, height: 30),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -268,8 +278,9 @@ final class MenuBarCoverController {
         view.autoresizingMask = [.width, .height]
         p.contentView = view
 
-        self.panel = p
-        self.coverView = view
+        let created = DisplayOverlay(panel: p, view: view, lastCapturedImage: nil)
+        overlaysByDisplay[displayID] = created
+        return created
     }
 
     private func registerObservers() {
@@ -283,7 +294,7 @@ final class MenuBarCoverController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.updateOverlay()
+                self?.updateOverlays()
             }
         })
 
@@ -293,77 +304,104 @@ final class MenuBarCoverController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.updateOverlay()
+                self?.updateOverlays()
             }
         })
     }
 
-    private func updateOverlay() {
-        guard isEnabled, let panel, let coverView else { return }
+    private func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    }
+
+    private func updateOverlays() {
+        guard isEnabled else { return }
         guard let axRect = findAgentMenuBarItemQuartzFrame() else {
-            panel.orderOut(nil)
+            hideAllPanels()
             return
         }
 
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let targetScreen = NSScreen.screens.first { screen in
+        let screens = NSScreen.screens
+        guard let primaryHeight = screens.first?.frame.height else {
+            hideAllPanels()
+            return
+        }
+
+        // Identify the screen where AXExtrasMenuBar reported the icon
+        let activeScreen = screens.first { screen in
             let qTop = primaryHeight - screen.frame.maxY
             let qRect = CGRect(x: screen.frame.minX, y: qTop, width: screen.frame.width, height: screen.frame.height)
             return qRect.contains(CGPoint(x: axRect.midX, y: axRect.midY))
         } ?? NSScreen.main
 
-        guard let screen = targetScreen else {
-            panel.orderOut(nil)
+        guard let activeScreen else {
+            hideAllPanels()
             return
         }
 
-        let inferredBarHeight = screen.frame.maxY - screen.visibleFrame.maxY
-        let barHeight = inferredBarHeight >= 20 ? inferredBarHeight : max(axRect.height + axRect.origin.y * 2, 24)
+        // Offset from the right edge of the active screen — macOS mirrors status items
+        // at the same right-edge offset on every display that has a menu bar.
+        let rightOffset = activeScreen.frame.maxX - axRect.maxX
+        let activeInferredBarHeight = activeScreen.frame.maxY - activeScreen.visibleFrame.maxY
+        let defaultBarHeight = activeInferredBarHeight >= 20 ? activeInferredBarHeight : max(axRect.height + axRect.origin.y * 2, 24)
+
+        // Remove overlays for disconnected displays
+        let currentDisplayIDs = Set(screens.compactMap { displayID(for: $0) })
+        for (id, overlay) in overlaysByDisplay where !currentDisplayIDs.contains(id) {
+            overlay.panel.orderOut(nil)
+            overlaysByDisplay.removeValue(forKey: id)
+        }
 
         // Keep the right edge inset so we never clip the adjacent icon's hover pill;
         // axRect (~36.5pt) already has ~7pt of empty margin on each side of the glyph.
         let insetRight: CGFloat = 5
-        let coverX = floor(axRect.origin.x)
         let coverWidth = max(16, ceil(axRect.width - insetRight))
-        let coverCocoaY = screen.frame.maxY - barHeight
 
-        let desiredFrame = NSRect(x: coverX, y: coverCocoaY, width: coverWidth, height: barHeight)
+        for screen in screens {
+            guard let id = displayID(for: screen) else { continue }
+            let overlay = getOrCreateOverlay(for: id)
 
-        if panel.frame != desiredFrame {
-            panel.setFrame(desiredFrame, display: false)
-        }
+            let screenInferredBarHeight = screen.frame.maxY - screen.visibleFrame.maxY
+            let barHeight = screenInferredBarHeight >= 20 ? screenInferredBarHeight : defaultBarHeight
 
-        switch style {
-        case .underneath:
-            if let img = lastCapturedImage {
-                coverView.configure(style: .underneath, image: img, color: customColor)
+            let iconXOnScreen = screen.frame.maxX - rightOffset - axRect.width
+            let coverX = floor(iconXOnScreen)
+            let coverCocoaY = screen.frame.maxY - barHeight
+            let desiredFrame = NSRect(x: coverX, y: coverCocoaY, width: coverWidth, height: barHeight)
+
+            if overlay.panel.frame != desiredFrame {
+                overlay.panel.setFrame(desiredFrame, display: false)
             }
-            captureUnderneath(screen: screen, localRect: CGRect(x: coverX - screen.frame.minX, y: 0, width: coverWidth, height: barHeight))
 
-        case .customColor:
-            coverView.configure(style: .customColor, image: nil, color: customColor)
-        }
+            switch style {
+            case .underneath:
+                if let img = overlay.lastCapturedImage {
+                    overlay.view.configure(style: .underneath, image: img, color: customColor)
+                }
+                let localRect = CGRect(x: coverX - screen.frame.minX, y: 0, width: coverWidth, height: barHeight)
+                captureUnderneath(for: id, screen: screen, localRect: localRect)
 
-        if !panel.isVisible {
-            panel.orderFrontRegardless()
+            case .customColor:
+                overlay.view.configure(style: .customColor, image: nil, color: customColor)
+            }
+
+            if !overlay.panel.isVisible {
+                overlay.panel.orderFrontRegardless()
+            }
         }
     }
 
-    /// Captures the exact pixels directly underneath the menu bar at `localRect` by excluding
-    /// MenuBarAgent, AXVisualSupportAgent, WindowServer's Menubar layer, and our own overlay window.
-    private func captureUnderneath(screen: NSScreen, localRect: CGRect) {
-        guard !isCapturing else { return }
-        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
-            return
-        }
+    /// Captures the exact pixels directly underneath the menu bar on a specific display
+    /// by excluding MenuBarAgent, AXVisualSupportAgent, layer >= 24 windows, and our own overlays.
+    private func captureUnderneath(for displayID: CGDirectDisplayID, screen: NSScreen, localRect: CGRect) {
+        guard !capturingDisplays.contains(displayID) else { return }
 
         let scale = screen.backingScaleFactor
         let myPID = ProcessInfo.processInfo.processIdentifier
 
-        isCapturing = true
+        capturingDisplays.insert(displayID)
         Task { [weak self] in
             defer {
-                self?.isCapturing = false
+                self?.capturingDisplays.remove(displayID)
             }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -387,10 +425,11 @@ final class MenuBarCoverController {
                 cfg.showsCursor = false
 
                 let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-                guard let self else { return }
-                self.lastCapturedImage = img
+                guard let self, var overlay = self.overlaysByDisplay[displayID] else { return }
+                overlay.lastCapturedImage = img
+                self.overlaysByDisplay[displayID] = overlay
                 if self.style == .underneath {
-                    self.coverView?.configure(style: .underneath, image: img, color: self.customColor)
+                    overlay.view.configure(style: .underneath, image: img, color: self.customColor)
                 }
             } catch {
                 // Screen Recording permission not yet granted or capture failed
