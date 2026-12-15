@@ -10,7 +10,25 @@
       <sparkle:version>5</sparkle:version>
       <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/stuible/disbar/releases/tag/v1.3.1</sparkle:releaseNotesLink>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<h3>What's new</h3>
+<ul>
+<li><strong>Menu bar while the window is open.</strong> The <strong>Disbar</strong> menu has Check for Updates…, Settings… (⌘,), Permissions… and Uninstall Disbar…. A Dock icon shows while the window is open, and Disbar goes back to running invisibly when you close it.</li>
+<li><strong>Help menu</strong> with Disbar Help, Release Notes and <strong>Report an Issue…</strong>, which opens a GitHub issue with your Disbar and macOS versions filled in.</li>
+<li><strong>Simpler status panel</strong> at the top of the window.</li>
+</ul>
+<p>If you're on v1.3.0, this update arrives automatically.</p>
+      ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.1/Disbar-1.3.1.zip" sparkle:edSignature="ffQ1u0J3JLa+HNvzDmJQo1/LOmJyrFHHjFd6P98Y9104KCQK272XvbmgGTFtPdaUqTZJuwyXZ1xUGSWq9KHCDA==" length="4794877" type="application/octet-stream"/>
     </item>
     <item>
@@ -19,7 +37,29 @@
       <sparkle:version>4</sparkle:version>
       <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/stuible/disbar/releases/tag/v1.3.0</sparkle:releaseNotesLink>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<h3>What's new</h3>
+<ul>
+<li><strong>Easier install.</strong> Disbar now ships as a DMG: drag it to Applications. If you open it from Downloads instead, it offers to move itself.</li>
+<li><strong>Turns itself on.</strong> As soon as you grant Full Disk Access, Disbar hides the Live Activities and the menu bar icon and sets itself to start at login. No Quit &amp; Reopen needed.</li>
+<li><strong>Status at a glance.</strong> A new panel shows whether Disbar is working, with a <strong>Fix…</strong> button for anything that needs attention.</li>
+<li><strong>Automatic updates</strong> via Sparkle, plus <strong>Check for Updates…</strong>.</li>
+<li><strong>Proper Login Item.</strong> Disbar now appears as "Disbar" in System Settings → Login Items (it replaces the old background LaunchAgent).</li>
+<li><strong>Uninstall button.</strong> Restores macOS's defaults and moves Disbar to the Trash.</li>
+<li><strong>Homebrew:</strong> <code>brew trust stuible/tap &amp;&amp; brew install --cask stuible/tap/disbar</code></li>
+</ul>
+<p>Requires macOS 27.3+ (Apple Silicon). Signed and notarized.</p>
+      ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.0/Disbar-1.3.0.zip" sparkle:edSignature="IKO+CzDPJ6c7qQre+OXzfPWBWvcY4PKia0SL2NlOYCcPs3O41TQ8GgwxOmOuS/kqYR/rKWGxPLHPW7g+Ilm4Cw==" length="4792915" type="application/octet-stream"/>
     </item>
   </channel>

@@ -50,14 +50,22 @@ SIG_ATTRS="$("$SPARKLE_BIN/sign_update" --account disbar "$ZIP")"
 LENGTH="$(stat -f%z "$ZIP")"
 PUBDATE="$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
 URL="https://github.com/$REPO/releases/download/$TAG/Disbar-$VERSION.zip"
-NOTES_URL="https://github.com/$REPO/releases/tag/$TAG"
+NOTES_FILE="scripts/notes/$VERSION.md"
+if [[ -f "$NOTES_FILE" ]]; then
+    # Sparkle shows this HTML directly in its update window.
+    NOTES_XML="      <description><![CDATA[
+$(python3 scripts/notes_to_html.py "$NOTES_FILE")
+      ]]></description>"
+else
+    NOTES_XML="      <sparkle:releaseNotesLink>https://github.com/$REPO/releases/tag/$TAG</sparkle:releaseNotesLink>"
+fi
 ITEM="    <item>
       <title>Disbar $VERSION</title>
       <pubDate>$PUBDATE</pubDate>
       <sparkle:version>$BUILD</sparkle:version>
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>$NOTES_URL</sparkle:releaseNotesLink>
+$NOTES_XML
       <enclosure url=\"$URL\" $SIG_ATTRS type=\"application/octet-stream\"/>
     </item>"
 if [[ ! -f appcast.xml ]]; then
@@ -80,8 +88,7 @@ open("appcast.xml", "w").write(s)
 PY
 
 echo "==> Publishing GitHub release $TAG"
-NOTES="scripts/notes/$VERSION.md"
-if [[ -f "$NOTES" ]]; then NOTES_ARGS=(--notes-file "$NOTES"); else NOTES_ARGS=(--generate-notes); fi
+if [[ -f "$NOTES_FILE" ]]; then NOTES_ARGS=(--notes-file "$NOTES_FILE"); else NOTES_ARGS=(--generate-notes); fi
 git push origin main   # the release tag must point at the code being released
 gh release create "$TAG" "$DMG" "$ZIP" --repo "$REPO" --title "Disbar $TAG" "${NOTES_ARGS[@]}" --target main
 
