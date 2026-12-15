@@ -6,59 +6,79 @@
 
 A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protection Override** Live Activity and fallback menu bar icon — without disabling SIP or leaving an icon in your Dock or menu bar.
 
-## Download
+---
 
-**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)** — signed with Developer ID & notarized by Apple.
+## Download & Install (Recommended)
 
-1. Unzip and drag `Disbar.app` into `/Applications` (required so macOS 27 matches bundle IDs reliably).
-2. Open `/Applications/Disbar.app` and enable the toggles.
+**[Download the latest release (`Disbar.app`)](https://github.com/stuible/disbar/releases/latest)** — signed with Developer ID & notarized by Apple (macOS 27.3+, Apple Silicon).
+
+1. **Unzip & install:** Unzip the download and drag `Disbar.app` into your **`/Applications`** folder.
+   - *Important:* macOS 27 requires the app to live in `/Applications` so it can match app bundle IDs reliably.
+2. **Open Disbar:** Launch `/Applications/Disbar.app`.
+3. **Turn on the two switches:**
+   - **Hide Live Activity (All Detected Apps)** — immediately hides the Dynamic Island / Live Activity pill for all detected apps without per-app admin prompts.
+   - **Hide Fallback Menu Bar Icon** — natively hides the persistent Protection Override menu bar icon across all displays and reflows your menu bar cleanly.
+   - *(Optional)* Turn on **Start Invisibly at Login** so Disbar starts automatically after rebooting.
+4. **Optional Permission — System & App Protection Override:**
+   - Disbar does **not** need Screen Recording or administrator privileges, and hiding both the Live Activity and menu bar icon works with **zero permissions**.
+   - However, because macOS 27's native menu bar visibility API temporarily makes macOS ignore clicks on the menu bar clock, we recommend granting Disbar **System & App Protection Override** so clicking the clock still opens Notification Center:
+     1. Click **Grant Access...** in Disbar (or open **System Settings → Privacy & Security → System & App Protection Override**).
+     2. Toggle **Disbar** on (you can also turn off Disbar's own Live Activity switch if prompted — Disbar will hide it automatically).
+5. **Close the window:** Disbar keeps running completely invisibly with no Dock icon and no menu bar icon. Re-open `/Applications/Disbar.app` anytime to change settings.
+
+---
 
 ## Why?
 
-In macOS 27.3 (Golden Gate), apps with Accessibility / System & App Protection Override privileges trigger a persistent Live Activity (and Dynamic Island pill on supported MacBook Pros). Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden by AppKit or menu bar managers.
+In macOS 27.3, apps granted **System & App Protection Override** (formerly *Accessibility* in earlier macOS versions) trigger a persistent Live Activity (and Dynamic Island pill on supported MacBook Pros). Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden through normal macOS settings.
 
-## What Disbar Does
+### How Disbar Works
+- **Hide Live Activity:** Calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` to suppress the Live Activity for all detected apps immediately.
+- **Hide Fallback Menu Bar Icon:** Uses macOS 27's private `MenuBarClientCore` (`MBAssessmentModeAssertion`) to natively hide `AXVisualSupportAgent`'s menu bar extra across all connected displays and reflow the menu bar — no overlay windows, no screen capture, and zero idle CPU usage. Dynamically keeps every other running app's menu bar icon visible.
+- **Clock → Notification Center:** When **System & App Protection Override** is granted to Disbar, it detects clicks on the menu bar clock (`com.apple.menuextra.clock`), lifts the assertion for ~80 ms to replay the click so Notification Center opens normally, and immediately restores hiding.
+- **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
 
-1. **Hide Live Activity (All Detected Apps):** Uses the private `_AXAPIUsageSetLiveActivityHiddenForClient` API in `/usr/lib/libAccessibility.dylib` to suppress the Live Activity for all detected apps immediately without per-app admin prompts.
-2. **Hide Fallback Menu Bar Icon:** Uses macOS 27's private `MenuBarClientCore` (`MBAssessmentModeAssertion`) to natively hide `AXVisualSupportAgent`'s menu bar extra across all connected displays and reflow the menu bar cleanly — no overlay windows, no pixel capture, and no Screen Recording permission required. Automatically keeps every other running app's menu bar icon visible and preserves clicking the clock to open Notification Center.
-3. **Zero visual footprint:** Runs as an `LSUIElement` app — closing the settings window leaves no Dock icon and no menu bar icon. Re-open `Disbar.app` anytime to adjust settings.
+---
 
-## Requirements
+## Building from Source (Developers)
 
+### Requirements
 - **macOS 27.3+** (Apple Silicon)
-- **Xcode Command Line Tools** (`xcode-select --install`) to build from source with `swiftc` (full Xcode's `actool` compiles `Assets/AppIcon.icon`; CLT-only builds fall back to `Assets/AppIcon.icns`)
-- **SIP can stay enabled** — Disbar does not modify system files or disable System Integrity Protection
+- **Xcode Command Line Tools** (`xcode-select --install`) for `swiftc` and `clang`
+  - *Note:* If full Xcode is installed, `build.sh` compiles the native macOS 27 Icon Composer bundle (`Assets/AppIcon.icon`) via `actool` into `Assets.car` + `AppIcon.icns`. On CLT-only machines, it falls back to the prebuilt `Assets/AppIcon.icns`.
 
-## Permissions Required (and Why)
+### Build & Run Locally
+```bash
+git clone https://github.com/stuible/disbar.git
+cd disbar
+chmod +x build.sh
+./build.sh
+```
 
-Disbar does **not** need root/admin privileges and does **not** need Screen Recording permission.
+Copy the built app to `/Applications` and launch it:
+```bash
+rm -rf /Applications/Disbar.app
+ditto build/Disbar.app /Applications/Disbar.app
+open /Applications/Disbar.app
+```
 
-1. **Accessibility** (*System Settings → Privacy & Security → Accessibility*) — **Optional, recommended**
-   - **Why it's needed:** Holding a `MenuBarClientCore` assessment-mode visibility assertion causes macOS 27 to ignore clicks on the menu bar clock. With Accessibility granted, Disbar detects clicks on the clock (`com.apple.menuextra.clock`), briefly lifts the assertion for ~80 ms to replay the click so **Notification Center opens normally**, and immediately restores hiding.
-   - Hiding both the Live Activity and the fallback menu bar icon works even without Accessibility.
+### Code Signing & Persistent Permissions
+`build.sh` automatically looks for a signing identity in your keychain in this order (or you can override with `SIGN_IDENTITY="Your Cert" ./build.sh`):
+1. `Developer ID Application:` — signs with `--options runtime --timestamp` (ready for notarization).
+2. `Apple Development:` — keeps **System & App Protection Override** permission intact across local rebuilds.
+3. Ad-hoc (`-`) — fallback if no certificate is installed (macOS will require re-granting permission after each rebuild).
 
-## Setup & Build
+### Notarizing a Release Build
+If you have a `Developer ID Application` certificate and a `notarytool` keychain profile configured:
+```bash
+./build.sh
+ditto -c -k --sequesterRsrc --keepParent build/Disbar.app /tmp/Disbar-notary.zip
+xcrun notarytool submit /tmp/Disbar-notary.zip --keychain-profile "YOUR_PROFILE" --wait
+xcrun stapler staple build/Disbar.app
+spctl --assess --type execute --verbose=4 build/Disbar.app
+```
 
-1. Clone the repository and build the app bundle:
-   ```bash
-   git clone https://github.com/stuible/disbar.git
-   cd disbar
-   chmod +x build.sh
-   ./build.sh
-   ```
-2. Move `build/Disbar.app` to `/Applications` (required so macOS 27 matches bundle IDs reliably and Login Items / permissions stay tied to a stable path) and open it:
-   ```bash
-   cp -R build/Disbar.app /Applications/
-   open /Applications/Disbar.app
-   ```
-3. In the Disbar window:
-   - Toggle **Hide Live Activity** on (takes effect immediately, no permissions required).
-   - Toggle **Hide Fallback Menu Bar Icon** on.
-   - Click **Grant Access...** for **Accessibility** if you want clicking the menu bar clock to keep opening Notification Center.
-   - Enable **Start Invisibly at Login** if you want Disbar to run automatically after rebooting.
-4. Close the window — Disbar keeps running invisibly with no Dock or menu bar icon. Re-open `/Applications/Disbar.app` anytime to change settings.
-
-> **Tip for Developers (Persistent Permissions Across Rebuilds):** `build.sh` automatically signs `Disbar.app` with your local `Apple Development` or `Developer ID Application` certificate if one is present in your keychain (or pass `SIGN_IDENTITY="Your Cert"`). Using a real signing identity keeps your Accessibility permission intact across rebuilds. If no certificate is found, it falls back to ad-hoc signing (`-`).
+---
 
 ## Credits
 
