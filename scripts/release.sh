@@ -82,6 +82,7 @@ PY
 echo "==> Publishing GitHub release $TAG"
 NOTES="scripts/notes/$VERSION.md"
 if [[ -f "$NOTES" ]]; then NOTES_ARGS=(--notes-file "$NOTES"); else NOTES_ARGS=(--generate-notes); fi
+git push origin main   # the release tag must point at the code being released
 gh release create "$TAG" "$DMG" "$ZIP" --repo "$REPO" --title "Disbar $TAG" "${NOTES_ARGS[@]}" --target main
 
 # The appcast goes live only after the release assets exist.
