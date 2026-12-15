@@ -113,6 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showSettingsWindow() {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.mainMenu = Self.makeMainMenu()
+        }
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -136,8 +140,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         if !MenuBarHidingManager.shared.isEnabled {
             NSApp.terminate(nil)
+            return
         }
+        // Back to invisible: no Dock icon, no menu bar.
+        NSApp.setActivationPolicy(.accessory)
     }
+
+    @objc func checkForUpdates(_ sender: Any?) { UpdaterManager.shared.checkForUpdates() }
+    @objc func uninstall(_ sender: Any?) { Uninstaller.confirmAndUninstall() }
+    @objc func showPermissions(_ sender: Any?) {
+        showSettingsWindow()
+        NotificationCenter.default.post(name: .disbarShowPermissions, object: nil)
+    }
+
+    private static func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let app = NSMenu(title: "Disbar")
+        appItem.submenu = app
+        app.addItem(withTitle: "About Disbar", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Check for Updates…", action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Permissions…", action: #selector(AppDelegate.showPermissions(_:)), keyEquivalent: ",")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Uninstall Disbar…", action: #selector(AppDelegate.uninstall(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Disbar", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Disbar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let windowItem = NSMenuItem()
+        main.addItem(windowItem)
+        let window = NSMenu(title: "Window")
+        windowItem.submenu = window
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        NSApp.windowsMenu = window
+        return main
+    }
+}
+
+extension Notification.Name {
+    static let disbarShowPermissions = Notification.Name("DisbarShowPermissions")
 }
 
 @main
@@ -167,6 +213,9 @@ struct RootView: View {
             SettingsView(onOpenPermissionsGuide: {
                 showingOnboarding = true
             })
+            .onReceive(NotificationCenter.default.publisher(for: .disbarShowPermissions)) { _ in
+                showingOnboarding = true
+            }
         }
     }
 }
@@ -347,7 +396,6 @@ struct SettingsView: View {
     @State private var tick = 0
     @State private var loginNeedsApproval = LoginItemManager.needsApproval
     @State private var iconVisible: Bool? = nil
-    @ObservedObject private var updater = UpdaterManager.shared
 
     private var liveActivityStatus: StatusChecklist.Item {
         if !ProtectionOverrideManager.isPrivateAPIAvailable { return .init(.bad, "Live Activities: not supported on this macOS version") }
@@ -543,22 +591,6 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Check for Updates…") {
-                    UpdaterManager.shared.checkForUpdates()
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .disabled(!updater.canCheckForUpdates)
-                Button("Permissions…") {
-                    onOpenPermissionsGuide()
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                Button("Uninstall…") {
-                    Uninstaller.confirmAndUninstall()
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
                 Button {
                     refreshState()
                 } label: {
