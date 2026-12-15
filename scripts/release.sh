@@ -89,4 +89,15 @@ git add appcast.xml
 git commit -m "Appcast: $TAG"
 git push origin main
 
-echo "==> Done. Homebrew cask: version $VERSION, sha256 $(shasum -a 256 "$ZIP" | awk '{print $1}')"
+echo "==> Updating Homebrew cask (stuible/homebrew-tap)"
+SHA="$(shasum -a 256 "$ZIP" | awk '{print $1}')"
+TAP="$(mktemp -d)"
+gh repo clone stuible/homebrew-tap "$TAP" -- -q
+sed -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" \
+    Casks/disbar.rb > "$TAP/Casks/disbar.rb"
+( cd "$TAP" && git add Casks/disbar.rb && git commit -qm "disbar $VERSION" && git push -q )
+rm -rf "$TAP"
+sed -i '' -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/disbar.rb
+git commit -qam "Cask: $VERSION" && git push -q origin main
+
+echo "==> Done: $TAG released (DMG + zip), appcast and Homebrew cask updated."
