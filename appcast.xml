@@ -5,6 +5,32 @@
     <link>https://raw.githubusercontent.com/stuible/disbar/main/appcast.xml</link>
 <!-- ITEMS -->
     <item>
+      <title>Disbar 1.3.2</title>
+      <pubDate>Tue, 15 Dec 2026 23:56:25 +0000</pubDate>
+      <sparkle:version>6</sparkle:version>
+      <sparkle:shortVersionString>1.3.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<h3>What's fixed</h3>
+<ul>
+<li><strong>The menu bar icon now stays hidden after a restart.</strong> After logging in, macOS could ignore Disbar's usual way of removing the Protection Override icon, and Disbar gave up after two tries. Now, right after login, Disbar restarts the menu bar to apply the hidden setting, so the icon disappears within a few seconds.</li>
+<li><strong>Disbar keeps trying instead of giving up.</strong> If the icon won't go away, Disbar restarts the menu bar automatically, waiting longer between tries (up to 15 minutes), and retries its usual method after a short cooldown. You no longer need to press <strong>Reapply</strong>.</li>
+</ul>
+<p>If you're on v1.3.0 or later, this update arrives automatically.</p>
+      ]]></description>
+      <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.2/Disbar-1.3.2.zip" sparkle:edSignature="9XtpQacWGqPo7DKt7s1ox7V9EUe5HyKxB5tPQuprgHYzgMoekXTtFFGeZ7mW4HwfKP4dZfAeGDbh4YF1qcMxAg==" length="4797811" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Disbar 1.3.1</title>
       <pubDate>Tue, 15 Dec 2026 19:18:26 +0000</pubDate>
       <sparkle:version>5</sparkle:version>
