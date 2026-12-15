@@ -641,16 +641,9 @@ struct StatusChecklist: View {
     let loginItem: Item
     let onFix: () -> Void
 
-    private var allGood: Bool {
-        [liveActivities, icon, loginItem].allSatisfy { $0.level == .good }
-    }
-
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 6) {
-                Text(allGood ? "Disbar is working" : "Disbar needs attention")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(allGood ? Color.green : Color.orange)
                 row(liveActivities)
                 row(icon)
                 row(loginItem)
