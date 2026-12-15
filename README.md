@@ -95,9 +95,9 @@ spctl --assess --type execute --verbose=4 build/Disbar.app
 
 ## Credits
 
-- Control Center `trackedApplications` allowlist technique from u/JBMLHHT and the r/MacOSBeta community.
-- Auto-updates by [Sparkle](https://sparkle-project.org).
-- Live Activity log-watching approach inspired by [Dimble (`fif7y/dimble`)](https://github.com/fif7y/dimble).
+- **Hiding the menu bar icon:** the `NSStatusItem VisibleCC Item-0` setting was found by [u/JBMLHHT](https://www.reddit.com/user/JBMLHHT/) in [this r/MacOSBeta thread](https://www.reddit.com/r/MacOSBeta/comments/1yalagn/), with an updated command [shared by @itspdfu](https://x.com/itspdfu/status/2127992406125498643). The Control Center `trackedApplications` allowlist script comes from the [r/MacOSBeta](https://www.reddit.com/r/MacOSBeta/) macOS 27.3 RC thread.
+- **Spotting new Live Activities:** the unified-log approach is inspired by [Dimble (`fif7y/dimble`)](https://github.com/fif7y/dimble).
+- **Auto-updates:** [Sparkle](https://sparkle-project.org).
 
 ## License
 
