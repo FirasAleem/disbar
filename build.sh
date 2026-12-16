@@ -9,15 +9,29 @@ MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 
 SPARKLE_VERSION="2.11.0"
-SPARKLE_DIR="$ROOT_DIR/Vendor/Sparkle"
+SPARKLE_DIR="$ROOT_DIR/Vendor/VerifiedSparkle"
 FRAMEWORKS_DIR="$CONTENTS/Frameworks"
 
-# Fetch Sparkle (auto-updates) if it isn't vendored yet.
-if [[ ! -d "$SPARKLE_DIR/Sparkle.framework" ]]; then
-    mkdir -p "$SPARKLE_DIR"
-    curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
-        | tar -xJ -C "$SPARKLE_DIR"
-fi
+SPARKLE_SHA256="34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e"
+# Verify the cached archive too, then extract into a clean directory.
+mkdir -p "$ROOT_DIR/Vendor"
+archive="$ROOT_DIR/Vendor/Sparkle-$SPARKLE_VERSION.tar.xz"
+(
+    cd "$ROOT_DIR/Vendor"
+    tmp=$(mktemp -d ./sparkle.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    if [[ ! -f "$archive" ]]; then
+        curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" > "$tmp/download"
+        echo "$SPARKLE_SHA256  $tmp/download" | shasum -a 256 -c -
+        mv "$tmp/download" "$archive"
+    else
+        echo "$SPARKLE_SHA256  ${archive##*/}" | shasum -a 256 -c -
+    fi
+    mkdir "$tmp/extracted"
+    tar -xJf "$archive" -C "$tmp/extracted"
+    rm -rf "$SPARKLE_DIR"
+    mv "$tmp/extracted" "$SPARKLE_DIR"
+)
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$FRAMEWORKS_DIR"
@@ -44,6 +58,7 @@ swiftc \
     -O \
     -target arm64-apple-macosx27.3 \
     -parse-as-library \
+    -swift-version 6 \
     -framework AppKit \
     -framework ApplicationServices \
     -framework CoreGraphics \
@@ -53,11 +68,7 @@ swiftc \
     -F "$SPARKLE_DIR" \
     -framework Sparkle \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-    "$ROOT_DIR/Sources/ProtectionOverrideManager.swift" \
-    "$ROOT_DIR/Sources/ControlCenterMenuBarHider.swift" \
-    "$ROOT_DIR/Sources/LiveActivityLogWatcher.swift" \
-    "$ROOT_DIR/Sources/AppSupport.swift" \
-    "$ROOT_DIR/Sources/DisbarApp.swift" \
+    "$ROOT_DIR"/Sources/*.swift \
     -o "$MACOS_DIR/$APP_NAME"
 
 # Prefer Developer ID Application (supports hardened runtime & notarization),

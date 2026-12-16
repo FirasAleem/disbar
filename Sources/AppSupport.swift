@@ -112,18 +112,20 @@ enum LoginItemManager {
 // MARK: - Updates (Sparkle)
 
 @MainActor
-final class UpdaterManager: ObservableObject {
+@Observable
+final class UpdaterManager {
     static let shared = UpdaterManager()
 
     let controller: SPUStandardUpdaterController
-    @Published private(set) var canCheckForUpdates = false
-    private var observation: NSKeyValueObservation?
+    private(set) var canCheckForUpdates = false
+    @ObservationIgnored private var observation: NSKeyValueObservation?
 
     private init() {
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-        observation = controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
-            let value = updater.canCheckForUpdates
-            Task { @MainActor in self?.canCheckForUpdates = value }
+        observation = controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { _, change in
+            let value = change.newValue ?? false
+            // `shared` lives for the whole app, so there's no retain cycle to avoid.
+            Task { @MainActor in UpdaterManager.shared.canCheckForUpdates = value }
         }
     }
 
@@ -144,6 +146,14 @@ final class UpdaterManager: ObservableObject {
 
 @MainActor
 enum Uninstaller {
+    static func restore() async -> Bool {
+        let menuOK = await withCheckedContinuation { continuation in
+            ControlCenterMenuBarHider.shared.restorePreferences { continuation.resume(returning: $0) }
+        }
+        let activitiesOK = await ProtectionOverrideManager.restore()
+        return menuOK && activitiesOK
+    }
+
     static func confirmAndUninstall() {
         let alert = NSAlert()
         alert.messageText = "Uninstall Disbar?"
@@ -153,15 +163,22 @@ enum Uninstaller {
         alert.buttons.first?.hasDestructiveAction = true
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        ControlCenterMenuBarHider.shared.restoreSynchronously()
-        if ProtectionOverrideManager.isPrivateAPIAvailable {
-            ProtectionOverrideManager.setLiveActivityHiddenForAllDetected(false)
+        Task {
+            NSApp.windows.forEach { $0.orderOut(nil) }
+            guard await restore() else {
+                let error = NSAlert()
+                error.messageText = "Could not restore all settings"
+                error.informativeText = "Check Full Disk Access, then reopen Disbar and try uninstalling again. Your saved settings have been kept."
+                error.runModal()
+                NSApp.terminate(nil)
+                return
+            }
+            LoginItemManager.setEnabled(false)
+            if let bid = Bundle.main.bundleIdentifier {
+                UserDefaults.standard.removePersistentDomain(forName: bid)
+            }
+            try? FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
+            NSApp.terminate(nil)
         }
-        LoginItemManager.setEnabled(false)
-        if let bid = Bundle.main.bundleIdentifier {
-            UserDefaults.standard.removePersistentDomain(forName: bid)
-        }
-        try? FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
-        NSApp.terminate(nil)
     }
 }
