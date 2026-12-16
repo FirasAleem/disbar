@@ -14,8 +14,12 @@ final class LiveActivityLogWatcher {
         shouldRun = true
         guard process == nil else { return }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+        // `log` block-buffers its output into a pipe, so events arrived seconds late. Running it under
+        // a pseudo-terminal (via `script`) makes it line-buffered.
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        p.standardInput = FileHandle.nullDevice
         p.arguments = [
+            "-q", "/dev/null", "/usr/bin/log",
             "stream", "--style", "compact", "--level", "default", "--predicate",
             #"(process == "MenuBarAgent" AND category == "liveActivities" AND eventMessage CONTAINS "active") OR (process == "AXVisualSupportAgent" AND eventMessage CONTAINS "Showing the menu extra")"#
         ]

@@ -2,6 +2,7 @@ import AppKit
 import CoreFoundation
 import Darwin
 import Foundation
+import notify
 
 struct DetectedClient: Identifiable, Hashable {
     let id: String // Client identifier passed to _AXAPIUsage* (bundle ID or executable path)
@@ -38,26 +39,50 @@ enum ProtectionOverrideManager {
     }
 
     static func isLiveActivityHidden(forClient clientID: String) -> Bool {
-        guard let fn = getHiddenSymbol else { return false }
-        return fn(clientID as CFString)
+        hiddenClientsList().contains(clientID)
     }
 
     static func setLiveActivityHidden(_ hidden: Bool, forClient clientID: String) {
-        guard let fn = setHiddenSymbol else { return }
-        fn(clientID as CFString, hidden)
+        setLiveActivitiesHidden(hidden, forClients: [clientID])
     }
 
+    /// Reads the list from disk via `defaults`, not this process's preferences cache: a rejected
+    /// write stays in the cache, so reading it back here would report it as applied.
     static func hiddenClientsList() -> [String] {
-        CFPreferencesAppSynchronize(universalAccessDomain)
-        guard let raw = CFPreferencesCopyValue(
-            "APIUsageLiveActivityHiddenClients" as CFString,
-            universalAccessDomain,
-            kCFPreferencesCurrentUser,
-            kCFPreferencesAnyHost
-        ) as? [String] else {
+        guard let data = runDefaults(["export", universalAccessDomain as String, "-"]),
+              let prefs = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else {
             return []
         }
-        return raw
+        return prefs[hiddenClientsKey] as? [String] ?? []
+    }
+
+    private static let hiddenClientsKey = "APIUsageLiveActivityHiddenClients"
+
+    /// `_AXAPIUsageSetLiveActivityHiddenForClient` writes com.apple.universalaccess from inside this
+    /// process, which macOS 27.3 rejects ("setting these preferences requires user-preference-write or
+    /// file-write-data sandbox access"), so AXVisualSupportAgent never sees it. `/usr/bin/defaults`,
+    /// run with Disbar's Full Disk Access, persists it; the notification makes the agent re-read it.
+    private static func setLiveActivitiesHidden(_ hidden: Bool, forClients ids: [String]) {
+        let current = hiddenClientsList()
+        let updated = hidden
+            ? current + ids.filter { !current.contains($0) }
+            : current.filter { !ids.contains($0) }
+        guard updated != current else { return }
+        _ = runDefaults(["write", universalAccessDomain as String, hiddenClientsKey, "-array"] + updated)
+        notify_post("com.apple.accessibility.api-usage.live-activity-hidden-clients.changed")
+    }
+
+    private static func runDefaults(_ arguments: [String]) -> Data? {
+        let proc = Process()
+        let out = Pipe()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        proc.arguments = arguments
+        proc.standardOutput = out
+        proc.standardError = FileHandle.nullDevice
+        guard (try? proc.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return proc.terminationStatus == 0 ? data : nil
     }
 
     static func detectedClients() -> [DetectedClient] {
@@ -86,7 +111,8 @@ enum ProtectionOverrideManager {
         }
 
         // 2. Include any already-hidden clients from APIUsageLiveActivityHiddenClients
-        for hiddenID in hiddenClientsList() where clientsByID[hiddenID] == nil {
+        let hidden = hiddenClientsList()
+        for hiddenID in hidden where clientsByID[hiddenID] == nil {
             clientsByID[hiddenID] = friendlyName(for: hiddenID)
         }
 
@@ -94,16 +120,14 @@ enum ProtectionOverrideManager {
             DetectedClient(
                 id: id,
                 displayName: name,
-                isLiveActivityHidden: isLiveActivityHidden(forClient: id)
+                isLiveActivityHidden: hidden.contains(id)
             )
         }
         .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
 
     static func setLiveActivityHiddenForAllDetected(_ hidden: Bool) {
-        for client in detectedClients() {
-            setLiveActivityHidden(hidden, forClient: client.id)
-        }
+        setLiveActivitiesHidden(hidden, forClients: detectedClients().map(\.id))
     }
 
     private static func normalizeIdentityKey(_ key: String) -> String {
