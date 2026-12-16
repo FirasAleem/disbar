@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import os
 
 @MainActor
 final class ControlCenterMenuBarHider {
@@ -52,8 +53,12 @@ final class ControlCenterMenuBarHider {
         return (try? FileManager.default.contentsOfDirectory(atPath: controlCenterPrefsDir.path)) != nil
     }
 
-    func start(forceRestart: Bool = false, launchedAtLogin: Bool = false) {
-        if launchedAtLogin { restartFirstUntil = Date().addingTimeInterval(120) }
+    func start(forceRestart: Bool = false) {
+        if !didStartOnce {
+            didStartOnce = true
+            launchWindowEnds = Date().addingTimeInterval(Self.launchWindow)
+            restartFirstUntil = launchWindowEnds
+        }
         guard !isRunning else {
             if forceRestart { ensureHidden(forceRestart: true) }
             return
@@ -168,7 +173,10 @@ final class ControlCenterMenuBarHider {
         let domain = controlCenterDomainPath
         let target = targetBundleID
         let key = statusItemKey
-        let canRestart = forceRestart || Date().timeIntervalSince(lastMenuBarRestart) > 10.0
+        // Restarting MenuBarAgent redraws the whole menu bar, so automatic restarts are budgeted
+        // (see RestartBudget). Reapply (forceRestart) is always allowed.
+        let canRestart = forceRestart
+            || (Self.automaticRestartsRemaining > 0 && Date().timeIntervalSince(lastMenuBarRestart) > 10.0)
         let previousMenuBarPID = NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.apple.MenuBarAgent"
         ).first?.processIdentifier
@@ -177,29 +185,44 @@ final class ControlCenterMenuBarHider {
         // after login, while other login items are still registering status items). The prefs on disk
         // are correct, so nothing above would restart MenuBarAgent and the icon stays forever. Once the
         // flip has failed, restart MenuBarAgent (what Reapply does) so it re-reads isAllowed=false.
+        // This spends the restart budget; once it's empty only the flip (with backoff) is retried.
+        let inLaunchWindow = Date() < launchWindowEnds
         let mayEscalate = !forceRestart
-            && consecutiveDragFailures >= 2
+            && Self.automaticRestartsRemaining > 0
+            && consecutiveDragFailures >= Self.flipsBeforeRestart
             && AXIsProcessTrusted()
-            && Date().timeIntervalSince(lastMenuBarRestart) > escalationInterval
+            && automaticActionDue
+        // While the icon is (or was just) showing, look on every check, even during a long wait,
+        // so a hide is noticed and the episode closes even if Disbar isn't attempting anything.
+        let watchIcon = !forceRestart && AXIsProcessTrusted() && Self.episodeActive
 
         workQueue.async { [weak self] in
             // Re-check on screen right before escalating so a stale flag never triggers a restart.
-            let escalate = mayEscalate && Self.findVisibleAXVisualSupportIconFrame() != nil
+            var escalate = false
+            var confirmedHidden = false
+            if mayEscalate || watchIcon {
+                if Self.findVisibleAXVisualSupportIconFrame() != nil {
+                    Self.noteIconVisible(inLaunchWindow: inLaunchWindow)
+                    escalate = mayEscalate
+                } else {
+                    confirmedHidden = Self.noteIconAbsent()
+                }
+            }
             let result = Self.applyIfNeeded(
                 domainPath: domain,
                 targetBundleID: target,
                 statusItemKey: key,
                 forceRestart: forceRestart || escalate,
-                allowRestart: canRestart || escalate
+                allowRestart: canRestart || escalate,
+                userRequested: forceRestart
             )
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isApplying = false
-                if mayEscalate && !escalate {
-                    // Icon is gone (or AX can't see it): stand down.
-                    self.consecutiveDragFailures = 0
-                    self.restartEscalations = 0
+                if confirmedHidden {
+                    // Icon has stayed gone: the episode is over, start fresh next time.
+                    self.resetEpisodePacing()
                     self.iconCurrentlyVisible = false
                 }
                 switch result {
@@ -210,8 +233,8 @@ final class ControlCenterMenuBarHider {
                         self.lastMenuBarRestart = Date()
                         if escalate {
                             // Give the live flip fresh attempts against the new MenuBarAgent.
-                            self.restartEscalations += 1
                             self.consecutiveDragFailures = 0
+                            self.recordAutomaticAction()
                         }
                     }
                     self.removeIconIfVisible(
@@ -229,16 +252,103 @@ final class ControlCenterMenuBarHider {
     // MARK: - Automated Cmd-Drag Icon Removal
 
     private var consecutiveDragFailures = 0
-    /// MenuBarAgent restarts triggered automatically because the icon wouldn't go away; drives backoff.
-    private var restartEscalations = 0
+    /// Automatic MenuBarAgent restarts are budgeted per "episode" (the icon showing until Disbar
+    /// sees it hidden again):
+    ///   - Launch: up to 3 restarts (restart, 1 flip, restart, 1 flip, final restart).
+    ///   - Any later episode: 1 restart, then only flips with backoff.
+    ///   - The budget re-arms (to 1) only after the icon was visible and then stays hidden for
+    ///     `confirmHiddenAfter` (a brief gap while MenuBarAgent restarts doesn't count), so the menu
+    ///     bar is never restarted twice without a real successful hide in between (launch excepted).
+    /// All bookkeeping is under one lock and the restart is taken right before `killall`.
+    private struct RestartBudget {
+        var remaining = 3
+        var episodeActive = false
+        /// The current episode began during the launch window (1 flip between restarts, not 2).
+        var launchEpisode = false
+        /// When the icon was first seen missing in the current run of "not visible" observations.
+        var hiddenSince: Date?
+    }
+    private nonisolated static let confirmHiddenAfter: TimeInterval = 60
+    private nonisolated static let budget = OSAllocatedUnfairLock(initialState: RestartBudget())
+    private nonisolated static let launchWindow: TimeInterval = 120
 
-    /// 30s, 60s, 2m, 4m ... capped at 15 minutes between automatic MenuBarAgent restarts.
-    private var escalationInterval: TimeInterval {
-        min(30 * pow(2, Double(restartEscalations)), 15 * 60)
+    private nonisolated static let log = Logger(subsystem: "com.stuible.Disbar", category: "menubar")
+
+    nonisolated static var automaticRestartsRemaining: Int { budget.withLock { $0.remaining } }
+    nonisolated static var episodeActive: Bool { budget.withLock { $0.episodeActive } }
+
+    /// Failed flips allowed before the next restart: 1 at launch, 2 later. Once restarts are used
+    /// up, flips stop after 2 failures and resume on the long cooldown.
+    nonisolated static var flipsBeforeRestart: Int {
+        budget.withLock { ($0.launchEpisode && $0.remaining > 0) ? 1 : 2 }
     }
 
-    /// After this long without an attempt, a run of failed live flips is forgotten and retried.
-    private let dragFailureCooldown: TimeInterval = 120
+    /// The icon is on screen. Starting a new episode outside the launch window caps the budget at 1.
+    private nonisolated static func noteIconVisible(inLaunchWindow: Bool) {
+        budget.withLock { b in
+            b.hiddenSince = nil
+            guard !b.episodeActive else { return }
+            b.episodeActive = true
+            b.launchEpisode = inLaunchWindow
+            if !inLaunchWindow { b.remaining = min(b.remaining, 1) }
+        }
+    }
+
+    /// The icon isn't on screen. Once it has stayed missing for `confirmHiddenAfter` after an
+    /// episode, that's a success: close the episode and re-arm one restart. Returns true then.
+    private nonisolated static func noteIconAbsent() -> Bool {
+        let now = Date()
+        let rearmed = budget.withLock { b -> Bool in
+            if b.hiddenSince == nil { b.hiddenSince = now }
+            guard b.episodeActive, let since = b.hiddenSince,
+                  now.timeIntervalSince(since) >= confirmHiddenAfter else { return false }
+            b.episodeActive = false
+            b.remaining = 1
+            return true
+        }
+        if rearmed { log.notice("Icon stayed hidden; automatic restart budget re-armed (1)") }
+        return rearmed
+    }
+
+    private nonisolated static func takeAutomaticRestart() -> Bool {
+        let left = budget.withLock { b -> Int? in
+            guard b.remaining > 0 else { return nil }
+            b.remaining -= 1
+            return b.remaining
+        }
+        if let left {
+            log.notice("Automatic MenuBarAgent restart (\(left) left until the icon is hidden)")
+        } else {
+            log.notice("Skipped MenuBarAgent restart: no automatic restarts left until the icon is hidden")
+        }
+        return left != nil
+    }
+
+    /// After two failed flips, wait 2m, 4m, 8m ... (max 30m) before trying the flip again.
+    private var flipCooldownRounds = 0
+    private var flipCooldown: TimeInterval { min(120 * pow(2, Double(flipCooldownRounds)), 30 * 60) }
+
+    /// Pacing within an episode: each automatic step (restart or flip) waits twice as long as the
+    /// previous gap: 10s, 20s, 40s, 80s, 160s, then 5 minutes. Resets once the icon stays hidden.
+    private var episodeActions = 0
+    private var lastAutomaticAction: Date = .distantPast
+    private var automaticActionDue: Bool {
+        guard episodeActions > 0 else { return true }
+        let gap = min(10 * pow(2, Double(episodeActions - 1)), 300)
+        return Date().timeIntervalSince(lastAutomaticAction) >= gap
+    }
+    private func recordAutomaticAction() {
+        episodeActions += 1
+        lastAutomaticAction = Date()
+    }
+    private func resetEpisodePacing() {
+        episodeActions = 0
+        consecutiveDragFailures = 0
+        flipCooldownRounds = 0
+    }
+
+    private var didStartOnce = false
+    private var launchWindowEnds: Date = .distantPast
 
     /// The icon must stay on screen this long before an automatic attempt, so we don't race
     /// MenuBarAgent while it is still registering status items (e.g. right after login).
@@ -247,8 +357,8 @@ final class ControlCenterMenuBarHider {
     /// Shorter settle for the post-login restart path (a restart isn't sensitive to that race).
     private let loginSettleDelay: TimeInterval = 1.5
 
-    /// Until this time (set when launched at login), the first automatic removal restarts
-    /// MenuBarAgent directly instead of trying the live flip.
+    /// Until this time (the launch window), the first automatic removal restarts MenuBarAgent
+    /// directly instead of trying the live flip, which has never worked right after login.
     private var restartFirstUntil: Date?
 
     /// If AXVisualSupportAgent's icon is genuinely visible, removes it the way macOS expects:
@@ -262,17 +372,25 @@ final class ControlCenterMenuBarHider {
         guard isRunning || manual else { return }
         guard AXIsProcessTrusted() else { return }
         guard !isDragging else { return }
-        if manual || Date().timeIntervalSince(lastDragAttempt) > dragFailureCooldown {
+        if manual {
             consecutiveDragFailures = 0
+        } else if consecutiveDragFailures >= 2,
+                  Self.automaticRestartsRemaining == 0,
+                  Date().timeIntervalSince(lastDragAttempt) > flipCooldown {
+            // Out of restarts: retry the flip on a long backoff (2m, 4m ... 30m).
+            consecutiveDragFailures = 0
+            flipCooldownRounds += 1
         }
-        // At most 2 consecutive failed automatic attempts, spaced >= 8s apart.
-        guard manual || (consecutiveDragFailures < 2 && Date().timeIntervalSince(lastDragAttempt) > 8) else { return }
+        // At most 1 (launch) or 2 consecutive failed automatic flips, then a restart if budget allows;
+        // each automatic step paced by the episode backoff.
+        guard manual || (consecutiveDragFailures < Self.flipsBeforeRestart && automaticActionDue) else { return }
 
         isDragging = true
         let domain = controlCenterDomainPath
         let target = targetBundleID
         // Right after login the live flip has never worked (MenuBarAgent ignores the change), but a
         // MenuBarAgent restart always does: skip straight to it, after a shorter settle.
+        let inLaunchWindow = Date() < launchWindowEnds
         let restartFirst = !manual && (restartFirstUntil.map { Date() < $0 } ?? false)
         let settle = manual ? 0 : (restartFirst ? loginSettleDelay : iconSettleDelay)
 
@@ -308,10 +426,18 @@ final class ControlCenterMenuBarHider {
                 Thread.sleep(forTimeInterval: 0.15)
             }
 
+            var confirmedHidden = false
+            if stable != nil {
+                Self.noteIconVisible(inLaunchWindow: inLaunchWindow)
+            } else if firstSeen == nil {
+                // Not on screen at any point while we watched.
+                confirmedHidden = Self.noteIconAbsent()
+            }
+
             var removed = false
             var attempted = false
             var restarted = false
-            if stable != nil, restartFirst {
+            if stable != nil, restartFirst, Self.takeAutomaticRestart() {
                 attempted = true
                 restarted = true
                 let before = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first?.processIdentifier
@@ -344,6 +470,10 @@ final class ControlCenterMenuBarHider {
                 }
             }
 
+            // A removal starts the hidden clock; it only counts once the icon stays away.
+            if removed { confirmedHidden = Self.noteIconAbsent() }
+            let sawHidden = confirmedHidden
+
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isDragging = false
@@ -352,10 +482,16 @@ final class ControlCenterMenuBarHider {
                     self.restartFirstUntil = nil
                     self.lastMenuBarRestart = Date()
                 }
+                if sawHidden {
+                    self.resetEpisodePacing()
+                } else if attempted && !manual {
+                    self.recordAutomaticAction()
+                }
                 if attempted {
                     self.lastDragAttempt = Date()
-                    self.consecutiveDragFailures = removed ? 0 : self.consecutiveDragFailures + 1
-                    if removed { self.restartEscalations = 0 }
+                    // A restart starts a fresh pair of flips; a success clears everything.
+                    self.consecutiveDragFailures = (removed || restarted) ? 0 : self.consecutiveDragFailures + 1
+                    if removed { self.flipCooldownRounds = 0 }
                 }
                 self.iconCurrentlyVisible = attempted && !removed
             }
@@ -488,7 +624,8 @@ final class ControlCenterMenuBarHider {
         targetBundleID: String,
         statusItemKey: String,
         forceRestart: Bool,
-        allowRestart: Bool
+        allowRestart: Bool,
+        userRequested: Bool
     ) -> ApplyResult {
         var didChange = false
 
@@ -583,7 +720,8 @@ final class ControlCenterMenuBarHider {
         }
 
         if didChange || forceRestart {
-            if allowRestart {
+            if allowRestart && (userRequested || takeAutomaticRestart()) {
+                if userRequested { log.notice("User-requested MenuBarAgent restart") }
                 runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"])
                 return .applied(restarted: true)
             }
