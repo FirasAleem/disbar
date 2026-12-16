@@ -35,7 +35,6 @@ a { color: -apple-system-control-accent; }
 <li><a href="https://github.com/falchion10">@falchion10</a> for reporting #5.</li>
 <li><a href="https://github.com/FirasAleem">@FirasAleem</a> for the Live Activity fix in #9, which this release builds on.</li>
 </ul>
-<p>If you're on v1.3.0 or later, this update arrives automatically.</p>
       ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.4/Disbar-1.3.4.zip" sparkle:edSignature="QpRfNA2NpQIZdDopKsNIVBkf9wXa+AIcQHjxgnThnp5yaF3RkNiIsECH04n80gYTViu46GMfsZM1dwwd8sheCg==" length="4851549" type="application/octet-stream"/>
     </item>
@@ -65,7 +64,6 @@ a { color: -apple-system-control-accent; }
 <li>Disbar can only restart the menu bar again after the icon has stayed hidden for a minute.</li>
 <li><strong>Reapply Now</strong> still restarts the menu bar right away whenever you press it.</li>
 </ul>
-<p>If you're on v1.3.0 or later, this update arrives automatically.</p>
       ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.3/Disbar-1.3.3.zip" sparkle:edSignature="ZR3gy2cvm6QCQUy/vXFYl1+zFuFPgEV3SBjMZ+XmH/AQEV/SitB8zWWPkFsC8F1ZYX4pJrFmR6yUAZE9T94uDw==" length="4805263" type="application/octet-stream"/>
     </item>
@@ -91,7 +89,6 @@ a { color: -apple-system-control-accent; }
 <li><strong>The menu bar icon now stays hidden after a restart.</strong> After logging in, macOS could ignore Disbar's usual way of removing the Protection Override icon, and Disbar gave up after two tries. Now, right after login, Disbar restarts the menu bar to apply the hidden setting, so the icon disappears within a few seconds.</li>
 <li><strong>Disbar keeps trying instead of giving up.</strong> If the icon won't go away, Disbar restarts the menu bar automatically, waiting longer between tries (up to 15 minutes), and retries its usual method after a short cooldown. You no longer need to press <strong>Reapply</strong>.</li>
 </ul>
-<p>If you're on v1.3.0 or later, this update arrives automatically.</p>
       ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.2/Disbar-1.3.2.zip" sparkle:edSignature="9XtpQacWGqPo7DKt7s1ox7V9EUe5HyKxB5tPQuprgHYzgMoekXTtFFGeZ7mW4HwfKP4dZfAeGDbh4YF1qcMxAg==" length="4797811" type="application/octet-stream"/>
     </item>
@@ -118,7 +115,6 @@ a { color: -apple-system-control-accent; }
 <li><strong>Help menu</strong> with Disbar Help, Release Notes and <strong>Report an Issue…</strong>, which opens a GitHub issue with your Disbar and macOS versions filled in.</li>
 <li><strong>Simpler status panel</strong> at the top of the window.</li>
 </ul>
-<p>If you're on v1.3.0, this update arrives automatically.</p>
       ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.3.1/Disbar-1.3.1.zip" sparkle:edSignature="ffQ1u0J3JLa+HNvzDmJQo1/LOmJyrFHHjFd6P98Y9104KCQK272XvbmgGTFtPdaUqTZJuwyXZ1xUGSWq9KHCDA==" length="4794877" type="application/octet-stream"/>
     </item>
