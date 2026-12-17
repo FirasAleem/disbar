@@ -112,14 +112,18 @@ final class ControlCenterMenuBarHider {
         removeObservers()
     }
 
+    /// The menu bar icon switch was turned on: put macOS's settings back, restarting MenuBarAgent only
+    /// if the icon doesn't come back by itself.
     func disableAndRestore(then completion: @escaping @MainActor () -> Void = {}) {
-        restorePreferences { [weak self] ok in
+        restorePreferences(restartMenuBar: false) { [weak self] ok in
             if !ok { self?.statusError = "Could not restore menu bar settings. Check Full Disk Access." }
             completion()
         }
     }
 
-    func restorePreferences(completion: @escaping @MainActor (Bool) -> Void) {
+    /// `restartMenuBar`: always restart MenuBarAgent after a change (uninstall, where reliability
+    /// matters most), or only when the icon doesn't reappear on its own.
+    func restorePreferences(restartMenuBar: Bool = true, completion: @escaping @MainActor (Bool) -> Void) {
         stopWatchers()
         isApplied = false
         iconCurrentlyVisible = false
@@ -131,9 +135,40 @@ final class ControlCenterMenuBarHider {
             let changed = UserDefaults.standard.object(forKey: Self.visibleBackup) != nil ||
                 UserDefaults.standard.object(forKey: Self.trackedBackup) != nil
             let ok = Self.restoreMenu(domain: domain, target: target, key: key)
-            if ok && changed { Self.runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"]) }
+            if ok && changed && (restartMenuBar || !Self.iconReturnsWithoutRestart()) {
+                Self.runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"])
+            }
             DispatchQueue.main.async { completion(ok) }
         }
+    }
+
+    /// After the settings are restored, waits for MenuBarAgent and AXVisualSupportAgent to notice and
+    /// show the icon again. True when that's confirmed, so no restart is needed.
+    private nonisolated static func iconReturnsWithoutRestart() -> Bool {
+        // Without Protection Override, Disbar can't see the menu bar, so restart to be sure.
+        guard AXIsProcessTrusted() else {
+            log.notice("Menu bar icon restored; can't check it without Protection Override, restarting MenuBarAgent")
+            return false
+        }
+        let inUse = ProtectionOverrideManager.detectedClients().contains { client in
+            client.isLiveActivityHidden && client.lastUsed.map { Date().timeIntervalSince($0) < 90 } == true
+        }
+        guard inUse else {
+            // macOS shows the icon only while an app uses Protection Override with its Live Activity
+            // hidden, so there's nothing to check now. Restart so it's sure to appear next time.
+            log.notice("Menu bar icon restored; nothing to check it against now, restarting MenuBarAgent")
+            return false
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            if case .visible = iconState() {
+                log.notice("Menu bar icon restored and shown again without restarting MenuBarAgent")
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        log.notice("Menu bar icon restored but didn't reappear within 3 s, restarting MenuBarAgent")
+        return false
     }
 
     /// Live check (needs Protection Override/Accessibility): is the Protection Override icon on screen right now?
