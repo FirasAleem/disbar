@@ -11,14 +11,14 @@ struct AccessStep: View {
     var body: some View {
         VStack(spacing: 0) {
             SetupHeader(title: "Allow Access",
-                        subtitle: "Disbar needs Full Disk Access to change two macOS settings. System Settings opens so you can turn it on.")
+                        subtitle: "Disbar hides the Live Activity and menu bar icon by changing two protected macOS settings. Turn on Full Disk Access so it can.")
                 .padding(.horizontal, 24)
             Form {
                 Section {
                     LabeledContent {
                         accessControl
                     } label: {
-                        FormRowLabel(title: "Full Disk Access", subtitle: "Required. Disbar only uses it to edit the settings below.") {
+                        FormRowLabel(title: "Full Disk Access", subtitle: "Required to change protected macOS settings.") {
                             IconTile("externaldrive.fill", color: .gray)
                         }
                     }
@@ -37,16 +37,18 @@ struct AccessStep: View {
                 } footer: {
                     DisclosureGroup(isExpanded: $showsFolders) {
                         VStack(alignment: .leading, spacing: 6) {
-                            folder(FileAccess.controlCenterFolder, use: "Menu bar icon")
-                            folder(FileAccess.preferencesFolder, use: "Live Activity")
-                            Text("Disbar only changes macOS's own settings. Nothing leaves your Mac. macOS can't limit access to just these folders, so Full Disk Access is required.")
+                            setting("Control Center's menu bar list", does: "Hides the menu bar icon.",
+                                    path: FileAccess.controlCenterFolder)
+                            setting("Accessibility settings", does: "Hides the Live Activity.",
+                                    path: FileAccess.preferencesFolder + "/com.apple.universalaccess.plist")
+                            Text("These belong to macOS, so it protects them. Full Disk Access is the only permission that lets another app change them; allowing just these folders isn't enough. Disbar uses it for nothing else, and nothing leaves your Mac.")
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.top, 2)
                     } label: {
                         // On macOS only the triangle toggles a DisclosureGroup; make the label toggle it too.
-                        Button("What does Disbar edit?") {
+                        Button("Why Full Disk Access?") {
                             withAnimation { showsFolders.toggle() }
                         }
                         .buttonStyle(.plain)
@@ -86,14 +88,18 @@ struct AccessStep: View {
         }
     }
 
-    private func folder(_ path: String, use: String) -> some View {
+    private func setting(_ name: String, does: String, path: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(name)
+                    .foregroundStyle(.primary)
+                Text(does)
+                    .foregroundStyle(.secondary)
+            }
             Text(path)
-                .font(.system(.subheadline, design: .monospaced))
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
-            Text(use)
+                .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(.secondary)
+                .textSelection(.enabled)
         }
     }
 }
