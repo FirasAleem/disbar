@@ -94,11 +94,11 @@ struct MainView: View {
                                 symbol: warning, color: .orange, action: openSettings)
         case .partial where !model.preferencesAccess && model.mode.hides:
             return StatusHeader(title: "The Live Activity can't be hidden",
-                                message: "Disbar can edit the menu bar but not your Preferences folder.",
+                                message: "Turn on Full Disk Access so Disbar can save this setting.",
                                 symbol: warning, color: .orange, action: openSettings)
         case .partial where !model.controlCenterAccess && !model.showsMenuBarIcon:
             return StatusHeader(title: "The menu bar icon can't be hidden",
-                                message: "Disbar can edit your Preferences folder but not Control Center's.",
+                                message: "Turn on Full Disk Access so Disbar can edit the menu bar.",
                                 symbol: warning, color: .orange, action: openSettings)
         default:
             break
@@ -155,7 +155,7 @@ struct MainView: View {
     }
 
     private var liveActivitySubtitle: String {
-        if !model.preferencesAccess { return "Disbar can't save this setting right now." }
+        if !model.preferencesAccess { return "Needs Full Disk Access." }
         switch model.mode {
         case .allApps:
             let count = model.listedClients.count
@@ -180,7 +180,7 @@ struct MainView: View {
             let version = ProcessInfo.processInfo.operatingSystemVersion
             return "Disbar can't hide it on macOS \(version.majorVersion).\(version.minorVersion) yet."
         }
-        if !model.controlCenterAccess { return "Paused until Full Disk Access is back." }
+        if !model.controlCenterAccess { return "Needs Full Disk Access." }
         return model.showsMenuBarIcon
             ? "Shown. Turn off to hide it."
             : "Hidden. macOS shows it when the Live Activity is hidden."
@@ -192,7 +192,7 @@ struct MainView: View {
     private var fileAccessDetail: some View {
         switch model.access {
         case .full: StatusDetail.allowed(true)
-        case .partial: StatusDetail.allowed(false, otherwise: "1 of 2 folders")
+        case .partial: StatusDetail.allowed(false, otherwise: "Incomplete")
         case .none: StatusDetail.allowed(false)
         }
     }

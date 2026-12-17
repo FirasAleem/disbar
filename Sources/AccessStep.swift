@@ -11,14 +11,14 @@ struct AccessStep: View {
     var body: some View {
         VStack(spacing: 0) {
             SetupHeader(title: "Allow Access",
-                        subtitle: "Disbar needs file access to change two macOS settings. System Settings opens so you can turn Disbar on.")
+                        subtitle: "Disbar needs Full Disk Access to change two macOS settings. System Settings opens so you can turn it on.")
                 .padding(.horizontal, 24)
             Form {
                 Section {
                     LabeledContent {
                         accessControl
                     } label: {
-                        FormRowLabel(title: "Full Disk Access", subtitle: "Disbar only edits the two folders listed below.") {
+                        FormRowLabel(title: "Full Disk Access", subtitle: "Required. Disbar only uses it to edit the settings below.") {
                             IconTile("externaldrive.fill", color: .gray)
                         }
                     }
@@ -39,13 +39,14 @@ struct AccessStep: View {
                         VStack(alignment: .leading, spacing: 6) {
                             folder(FileAccess.controlCenterFolder, use: "Menu bar icon")
                             folder(FileAccess.preferencesFolder, use: "Live Activity")
-                            Text("Disbar only changes macOS's own settings. Nothing leaves your Mac.")
+                            Text("Disbar only changes macOS's own settings. Nothing leaves your Mac. macOS can't limit access to just these folders, so Full Disk Access is required.")
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.top, 2)
                     } label: {
                         // On macOS only the triangle toggles a DisclosureGroup; make the label toggle it too.
-                        Button("Which folders does Disbar edit?") {
+                        Button("What does Disbar edit?") {
                             withAnimation { showsFolders.toggle() }
                         }
                         .buttonStyle(.plain)
@@ -78,7 +79,7 @@ struct AccessStep: View {
         case .full: StatusDetail.allowed(true)
         case .partial:
             VStack(alignment: .trailing, spacing: 4) {
-                StatusDetail.allowed(false, otherwise: "1 of 2 folders")
+                StatusDetail.allowed(false, otherwise: "Incomplete")
                 Button("Open Settings…") { SystemSettingsLinks.openFullDiskAccess() }
             }
         case .none: Button("Open Settings…") { SystemSettingsLinks.openFullDiskAccess() }
