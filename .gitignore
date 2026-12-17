@@ -7,3 +7,8 @@ dist/
 # Agent skills
 .claude/skills/
 skills-lock.json
+
+# Local design workspace (FigCraft mockups) and agent notes; not shared yet
+Design/
+AGENTS.md
+CLAUDE.md
