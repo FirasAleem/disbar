@@ -13,6 +13,7 @@ struct SelectedAppsSection: View {
             Toggle(isOn: $model.hideNewApps) {
                 FormRowLabel(title: "New apps", subtitle: "Hide the Live Activity for apps Disbar hasn't seen yet.")
             }
+            .withAddRemoveBar(model.listedClients.isEmpty ? addRemoveBar : nil)
 
             ForEach(model.listedClients) { client in
                 Toggle(isOn: Binding(get: { client.isLiveActivityHidden },
@@ -27,40 +28,8 @@ struct SelectedAppsSection: View {
                 .contentShape(.rect)
                 .onTapGesture { selection = client.id }
                 .listRowBackground(selection == client.id ? Color.accentColor.opacity(0.15) : nil)
+                .withAddRemoveBar(client.id == model.listedClients.last?.id ? addRemoveBar : nil)
             }
-
-            // The +/- bar along the bottom of the card, as in System Settings › Privacy & Security.
-            HStack(spacing: 0) {
-                barButton("Add App", systemImage: "plus", action: model.addApp)
-                Divider()
-                    .frame(height: 16)
-                barButton("Remove App", systemImage: "minus") {
-                    guard let client = model.listedClients.first(where: { $0.id == selection }) else { return }
-                    model.remove(client)
-                    selection = nil
-                }
-                .disabled(selection == nil)
-                Spacer()
-            }
-            .padding(.horizontal, 4)
-            .frame(height: 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Extends past the bottom; the card's rounded corners clip it to the card's edge.
-            .background(alignment: .top) {
-                Rectangle()
-                    .fill(.fill.quaternary)
-                    .padding(.bottom, -20)
-            }
-            // A full-width line on top, drawn over the row separator (which is inset like the rows').
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(.separator)
-                    .frame(height: 1)
-            }
-            // macOS grouped Forms ignore listRowInsets, so reach past the row's padding to the card edges.
-            .padding(.horizontal, -10)
-            .padding(.top, -(barRowPadding + 8))
-            .padding(.bottom, -(barRowPadding + 10))
         } header: {
             Text("Selected Apps")
         } footer: {
@@ -70,8 +39,34 @@ struct SelectedAppsSection: View {
         }
     }
 
-    /// The vertical padding a grouped Form gives each row on macOS.
-    private let barRowPadding: CGFloat = 10
+    /// The +/- bar along the bottom of the card, as in System Settings › Privacy & Security. SwiftUI
+    /// has no control for it, and a row of its own can't be this short, so it hangs off the last row.
+    private var addRemoveBar: some View {
+        HStack(spacing: 0) {
+            barButton("Add App", systemImage: "plus", action: model.addApp)
+            Divider()
+                .frame(height: 14)
+            barButton("Remove App", systemImage: "minus") {
+                guard let client = model.listedClients.first(where: { $0.id == selection }) else { return }
+                model.remove(client)
+                selection = nil
+            }
+            .disabled(selection == nil)
+            Spacer()
+        }
+        .padding(.horizontal, 4)
+        .frame(height: 23)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.fill.quaternary)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(.separator)
+                .frame(height: 1)
+        }
+        // Clicks on the bar's empty space shouldn't select the row it hangs off.
+        .contentShape(.rect)
+        .onTapGesture {}
+    }
 
     private func barButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: systemImage, action: action)
@@ -98,5 +93,24 @@ struct SelectedAppsSection: View {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         return "Last used \(formatter.localizedString(for: date, relativeTo: Date()))"
+    }
+}
+
+private extension View {
+    /// Puts `bar` under this row, reaching past the row's padding to the card's edges (macOS grouped
+    /// Forms ignore listRowInsets). The row's own padding is 10 pt on each side.
+    @ViewBuilder
+    func withAddRemoveBar(_ bar: (some View)?) -> some View {
+        if let bar {
+            VStack(spacing: 0) {
+                self
+                bar
+                    .padding(.top, 10)
+                    .padding(.horizontal, -10)
+                    .padding(.bottom, -10)
+            }
+        } else {
+            self
+        }
     }
 }
