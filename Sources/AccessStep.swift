@@ -35,7 +35,7 @@ struct AccessStep: View {
                         }
                     }
                 } footer: {
-                    DisclosureGroup("Which folders does Disbar edit?", isExpanded: $showsFolders) {
+                    DisclosureGroup(isExpanded: $showsFolders) {
                         VStack(alignment: .leading, spacing: 6) {
                             folder(FileAccess.controlCenterFolder, use: "Menu bar icon")
                             folder(FileAccess.preferencesFolder, use: "Live Activity")
@@ -43,6 +43,12 @@ struct AccessStep: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.top, 2)
+                    } label: {
+                        // On macOS only the triangle toggles a DisclosureGroup; make the label toggle it too.
+                        Button("Which folders does Disbar edit?") {
+                            withAnimation { showsFolders.toggle() }
+                        }
+                        .buttonStyle(.plain)
                     }
                     .font(.subheadline)
                 }
