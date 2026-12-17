@@ -29,9 +29,12 @@ struct SelectedAppsSection: View {
                 .listRowBackground(selection == client.id ? Color.accentColor.opacity(0.15) : nil)
             }
 
-            HStack(spacing: 2) {
-                Button("Add App", systemImage: "plus", action: model.addApp)
-                Button("Remove App", systemImage: "minus") {
+            // The +/- bar along the bottom of the card, as in System Settings › Privacy & Security.
+            HStack(spacing: 0) {
+                barButton("Add App", systemImage: "plus", action: model.addApp)
+                Divider()
+                    .frame(height: 16)
+                barButton("Remove App", systemImage: "minus") {
                     guard let client = model.listedClients.first(where: { $0.id == selection }) else { return }
                     model.remove(client)
                     selection = nil
@@ -39,8 +42,25 @@ struct SelectedAppsSection: View {
                 .disabled(selection == nil)
                 Spacer()
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
+            .padding(.horizontal, 4)
+            .frame(height: 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Extends past the bottom; the card's rounded corners clip it to the card's edge.
+            .background(alignment: .top) {
+                Rectangle()
+                    .fill(.fill.quaternary)
+                    .padding(.bottom, -20)
+            }
+            // A full-width line on top, drawn over the row separator (which is inset like the rows').
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(.separator)
+                    .frame(height: 1)
+            }
+            // macOS grouped Forms ignore listRowInsets, so reach past the row's padding to the card edges.
+            .padding(.horizontal, -10)
+            .padding(.top, -(barRowPadding + 8))
+            .padding(.bottom, -(barRowPadding + 10))
         } header: {
             Text("Selected Apps")
         } footer: {
@@ -48,6 +68,18 @@ struct SelectedAppsSection: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// The vertical padding a grouped Form gives each row on macOS.
+    private let barRowPadding: CGFloat = 10
+
+    private func barButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .font(.system(size: 13, weight: .medium))
+            .frame(width: 28, height: 24)
+            .contentShape(.rect)
+            .buttonStyle(.borderless)
     }
 
     private static func icon(for client: DetectedClient) -> NSImage {
