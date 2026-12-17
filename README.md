@@ -14,10 +14,15 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 Prefer Homebrew? See [Install with Homebrew](#install-with-homebrew).
 
 1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
-2. **Open Disbar** and follow the short setup:
-   - **Full Disk Access (required):** macOS keeps its "Allow in the Menu Bar" list in a protected Control Center preferences file, and Disbar needs access to mark the Protection Override icon as not allowed. As soon as you turn it on, Disbar turns everything on by itself. No restart is needed.
-   - **System & App Protection Override (recommended):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically.
-3. **Check the status panel** at the top of the window. Three green checks mean the Live Activities are hidden, the menu bar icon is hidden, and Disbar starts at login. Anything that still needs attention shows in orange or red, with a **Fix…** button where Disbar can help.
+2. **Open Disbar** and follow the three-step setup:
+   - **Full Disk Access (required):** Disbar edits two of macOS's own settings files, in two protected folders:
+     - `~/Library/Group Containers/group.com.apple.controlcenter`: Control Center's "Allow in the Menu Bar" list, where Disbar marks the Protection Override icon as not allowed.
+     - `~/Library/Preferences`: the `com.apple.universalaccess` list of apps whose Live Activity is hidden.
+
+     macOS 27.3 can grant access to chosen folders instead, but that doesn't work for these two: Control Center's folder also needs macOS's "data from other apps" permission, and macOS won't add `~/Library/Preferences` to the list. As soon as you turn Full Disk Access on, Disbar turns everything on by itself. No restart is needed.
+   - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically.
+   - **Choose what to hide:** the Live Activity for every app, or only for the apps you choose, plus the menu bar icon.
+3. **Check the status line** at the top of the window. It says what Disbar is hiding, or what needs attention, with one button to fix it. The Live Activity can be **Hidden for All Apps**, **Hidden for Selected Apps** (switch apps on or off in the list), or **Shown**.
 4. **Updates** are checked automatically (v1.3.0 and later). Use **Check for Updates…** to check now.
 5. **Close the window:** Disbar keeps running invisibly, with no Dock or menu bar icon. Reopen it from Applications anytime to change settings.
 

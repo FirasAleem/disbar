@@ -1,39 +1,34 @@
-import AppKit
-import ApplicationServices
-import Combine
 import SwiftUI
 
 struct RootView: View {
-    @State private var showingOnboarding = !MenuBarHidingManager.shared.hasCompletedOnboarding
+    @State private var model = AppModel()
+    @State private var showingSetup = !MenuBarHidingManager.shared.hasCompletedOnboarding
+    @State private var permissionsOnly = false
 
     var body: some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .disbarShowSettings)) { _ in
-                // Leave the walkthrough only once setup is done (Full Disk Access granted).
-                if MenuBarHidingManager.shared.hasCompletedOnboarding || ControlCenterMenuBarHider.shared.hasFullDiskAccess {
+                // Leave setup only once Disbar has access to at least one folder.
+                if MenuBarHidingManager.shared.hasCompletedOnboarding || model.hasAnyAccess {
                     MenuBarHidingManager.shared.hasCompletedOnboarding = true
-                    showingOnboarding = false
+                    showingSetup = false
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .disbarShowPermissions)) { _ in
+                permissionsOnly = MenuBarHidingManager.shared.hasCompletedOnboarding
+                showingSetup = true
             }
     }
 
     @ViewBuilder
     private var content: some View {
-        if showingOnboarding {
-            OnboardingView(onComplete: { enableNow in
+        if showingSetup {
+            SetupView(model: model, permissionsOnly: permissionsOnly) {
                 MenuBarHidingManager.shared.hasCompletedOnboarding = true
-                if enableNow {
-                    MenuBarHidingManager.shared.enableEverything()
-                }
-                showingOnboarding = false
-            })
-        } else {
-            SettingsView(onOpenPermissionsGuide: {
-                showingOnboarding = true
-            })
-            .onReceive(NotificationCenter.default.publisher(for: .disbarShowPermissions)) { _ in
-                showingOnboarding = true
+                showingSetup = false
             }
+        } else {
+            MainView(model: model)
         }
     }
 }

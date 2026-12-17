@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         LoginItemManager.migrateLegacyLaunchAgent()
         _ = UpdaterManager.shared
 
-        MenuBarHidingManager.shared.startIfEnabled(forceReapply: forceReapply)
+        MenuBarHidingManager.shared.startIfActive(forceReapply: forceReapply)
 
         if !isBackgroundLaunch {
             showSettingsWindow()
@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !MenuBarHidingManager.shared.isEnabled {
+        if !MenuBarHidingManager.shared.isActive {
             NSApp.terminate(nil)
             return
         }

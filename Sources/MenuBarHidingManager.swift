@@ -2,6 +2,8 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
+/// Starts and stops Disbar's background work: hiding the fallback menu bar icon, and watching for
+/// apps that start a Protection Override Live Activity.
 @MainActor
 final class MenuBarHidingManager {
     static let shared = MenuBarHidingManager()
@@ -11,16 +13,26 @@ final class MenuBarHidingManager {
 
     private init() {}
 
-    var isEnabled: Bool {
+    /// Disbar hides the fallback menu bar icon. In the window this is the inverse: the "Menu bar icon"
+    /// switch means "shown in the menu bar", like System Settings › Menu Bar.
+    var hidesMenuBarIcon: Bool {
         get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
         set {
             UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            let hider = ControlCenterMenuBarHider.shared
+            hider.hidesIcon = newValue
             if newValue {
                 start()
             } else {
-                ControlCenterMenuBarHider.shared.disableAndRestore()
+                // Restoring stops the watchers; restart them if Live Activities still need hiding.
+                hider.disableAndRestore { [weak self] in self?.startIfActive() }
             }
         }
+    }
+
+    /// Disbar has something to keep hidden, so it keeps running after its window closes.
+    var isActive: Bool {
+        hidesMenuBarIcon || ProtectionOverrideManager.mode.hides
     }
 
     var hasCompletedOnboarding: Bool {
@@ -28,8 +40,8 @@ final class MenuBarHidingManager {
             if UserDefaults.standard.bool(forKey: Self.setupCompleteKey) {
                 return true
             }
-            // Existing users who already enabled hiding and granted FDA skip onboarding automatically
-            return isEnabled && ControlCenterMenuBarHider.shared.hasFullDiskAccess
+            // Existing users who already enabled hiding and granted access skip setup automatically.
+            return hidesMenuBarIcon && FileAccess.controlCenterReadable()
         }
         set {
             UserDefaults.standard.set(newValue, forKey: Self.setupCompleteKey)
@@ -40,14 +52,12 @@ final class MenuBarHidingManager {
         ControlCenterMenuBarHider.shared.statusError
     }
 
-    /// First-run default: hide Live Activities, hide the icon, start at login.
-    func enableEverything() {
-        LoginItemManager.setEnabled(true)
-        if !isEnabled { isEnabled = true } else { start() }
-    }
-
-    func startIfEnabled(forceReapply: Bool = false) {
-        guard isEnabled else { return }
+    func startIfActive(forceReapply: Bool = false) {
+        ControlCenterMenuBarHider.shared.hidesIcon = hidesMenuBarIcon
+        guard isActive else {
+            ControlCenterMenuBarHider.shared.stopWatchers()
+            return
+        }
         start(forceRestart: forceReapply)
     }
 
@@ -57,7 +67,9 @@ final class MenuBarHidingManager {
     }
 
     private func start(forceRestart: Bool = false) {
-        ProtectionOverrideManager.hideAllInBackground()
+        ProtectionOverrideManager.applyInBackground()
         ControlCenterMenuBarHider.shared.start(forceRestart: forceRestart)
+        // Already running (for Live Activities): apply the icon change now.
+        ControlCenterMenuBarHider.shared.ensureHidden()
     }
 }

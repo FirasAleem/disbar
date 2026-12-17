@@ -28,6 +28,10 @@ final class ControlCenterMenuBarHider {
     private var pendingEventWork: [DispatchWorkItem] = []
 
     private(set) var statusError: String?
+    /// macOS stores the menu bar list in a format Disbar doesn't understand (a newer macOS, #12).
+    private(set) var isUnsupported = false
+    /// False while the menu bar icon is shown: the watchers then only keep Live Activities hidden.
+    var hidesIcon = true
     private(set) var isApplied: Bool = false
     private(set) var iconCurrentlyVisible: Bool = false
 
@@ -108,9 +112,10 @@ final class ControlCenterMenuBarHider {
         removeObservers()
     }
 
-    func disableAndRestore() {
+    func disableAndRestore(then completion: @escaping @MainActor () -> Void = {}) {
         restorePreferences { [weak self] ok in
             if !ok { self?.statusError = "Could not restore menu bar settings. Check Full Disk Access." }
+            completion()
         }
     }
 
@@ -148,7 +153,7 @@ final class ControlCenterMenuBarHider {
         pendingEventWork.forEach { $0.cancel() }
         pendingEventWork = [
             (0.25, DispatchWorkItem { [weak self] in self?.ensureHidden(forceRestart: false) }),
-            (1.25, DispatchWorkItem { ProtectionOverrideManager.hideAllInBackground() }),
+            (1.25, DispatchWorkItem { ProtectionOverrideManager.applyInBackground() }),
             (2.75, DispatchWorkItem { [weak self] in self?.ensureHidden(forceRestart: false) }),
         ].map { delay, work in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -159,7 +164,8 @@ final class ControlCenterMenuBarHider {
     func ensureHidden(forceRestart: Bool = false) {
         guard isRunning || forceRestart else { return }
 
-        ProtectionOverrideManager.hideAllInBackground()
+        ProtectionOverrideManager.applyInBackground()
+        guard hidesIcon else { return }
 
         guard hasFullDiskAccess else {
             isApplied = false
@@ -227,15 +233,17 @@ final class ControlCenterMenuBarHider {
                 case .alreadyApplied, .applied:
                     self.isApplied = true
                     self.statusError = nil
+                    self.isUnsupported = false
                     // With AX access, try a live flip even when the preference needed repair.
                     if canRestart && (requested || (!trusted && result.changed)) {
                         self.requestRestart(manual: forceRestart)
                     } else if !forceRestart {
                         self.removeIconIfVisible(manual: false)
                     }
-                case .failed(let message):
+                case .failed(let message), .unsupported(let message):
                     self.isApplied = false
                     self.statusError = message
+                    if case .unsupported = result { self.isUnsupported = true }
                 }
             }
         }
@@ -397,7 +405,7 @@ final class ControlCenterMenuBarHider {
 
     /// Flip the live allowlist only after repeated AX hits on the target icon.
     private func removeIconIfVisible(manual: Bool) {
-        guard isRunning || manual else { return }
+        guard isRunning || manual, hidesIcon else { return }
         guard AXIsProcessTrusted() else { return }
         guard !isFlipping else { return }
         if manual {
@@ -642,7 +650,7 @@ final class ControlCenterMenuBarHider {
                 let bid = app?.bundleIdentifier ?? ""
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    ProtectionOverrideManager.hideAllInBackground()
+                    ProtectionOverrideManager.applyInBackground()
                     if bid == "com.apple.MenuBarAgent" || bid == self.targetBundleID {
                         try? await Task.sleep(for: .seconds(1))
                         self.ensureHidden(forceRestart: false)
@@ -670,6 +678,8 @@ final class ControlCenterMenuBarHider {
             return false
         }
         case failed(String)
+        /// The list is in a format Disbar doesn't recognise, as after a macOS update.
+        case unsupported(String)
     }
 
     private nonisolated static func applyIfNeeded(
@@ -708,17 +718,17 @@ final class ControlCenterMenuBarHider {
 
         guard let outerObj = try? PropertyListSerialization.propertyList(from: outerData, options: [], format: nil),
               let outerDict = outerObj as? [String: Any] else {
-            return .failed("Could not parse group.com.apple.controlcenter plist.")
+            return .unsupported("Could not parse group.com.apple.controlcenter plist.")
         }
 
         var trackedArray: [Any] = []
         if let raw = outerDict["trackedApplications"] {
-            guard let trackedData = raw as? Data else { return .failed("Invalid trackedApplications data.") }
+            guard let trackedData = raw as? Data else { return .unsupported("Invalid trackedApplications data.") }
             if let innerObj = try? PropertyListSerialization.propertyList(from: trackedData, options: [], format: nil),
                let arr = innerObj as? [Any], arr.count.isMultiple(of: 2) {
                 trackedArray = arr
             } else {
-                return .failed("Could not parse trackedApplications binary plist.")
+                return .unsupported("Could not parse trackedApplications binary plist.")
             }
         }
 
