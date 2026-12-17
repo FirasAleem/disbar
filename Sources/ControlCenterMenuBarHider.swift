@@ -97,6 +97,7 @@ final class ControlCenterMenuBarHider {
         session += 1
         guard isRunning else { return }
         isRunning = false
+        wakeWindowEnds = .distantPast
         pendingEventWork.forEach { $0.cancel() }
         verifyTimer?.invalidate()
         verifyTimer = nil
@@ -140,6 +141,9 @@ final class ControlCenterMenuBarHider {
     /// shortly after (macOS registers the new client in DisplayInUseState a moment later).
     private func handleLogEvent() {
         guard isRunning else { return }
+        if Date() < wakeWindowEnds {
+            ensureHidden()
+        }
         // A new event restarts the schedule, so a burst of events runs it once.
         pendingEventWork.forEach { $0.cancel() }
         pendingEventWork = [
@@ -323,6 +327,7 @@ final class ControlCenterMenuBarHider {
     }
 
     private var didStartOnce = false
+    private var wakeWindowEnds: Date = .distantPast
     private var launchWindowEnds: Date = .distantPast
 
     /// The icon must stay on screen this long before an automatic attempt, so we don't race
@@ -415,21 +420,31 @@ final class ControlCenterMenuBarHider {
         let target = targetBundleID
         let inLaunchWindow = Date() < launchWindowEnds
         let firstLoginFlip = !manual && inLaunchWindow && lastFlipAttempt == .distantPast
-        let settle = manual ? 0 : (inLaunchWindow ? loginSettleDelay : iconSettleDelay)
+        let waking = !manual && Date() < wakeWindowEnds
+        // After wake the item can appear seconds after the notification. Keep watching
+        // for it, but shorten the first flip only. Failed attempts retain normal pacing.
+        let signals = waking && consecutiveFlipFailures == 0 ? logWatcher?.signals : nil
+        let wake = wakeWindowEnds.addingTimeInterval(-15)
+        let normalSettle = inLaunchWindow ? loginSettleDelay : iconSettleDelay
+        let settle = manual ? 0 : (waking ? 0.3 : normalSettle)
 
         workQueue.async { [weak self] in
-            // Wait for the icon to be visible and settled: same position on 3 consecutive samples,
+            // A fresh registration plus an AX hit is enough after wake. Otherwise require 3 stable samples,
             // and continuously on screen for `settle` seconds (automatic attempts only).
             var lastState = IconState.unavailable
             var stable: CGRect?
             var prev: CGRect?
             var count = 0
             var firstSeen: Date?
-            let deadline = Date().addingTimeInterval((manual ? 6 : 1) + settle)
+            let deadline = Date().addingTimeInterval(waking ? 4 : (manual ? 6 : 1) + settle)
             while Date() < deadline {
                 lastState = Self.iconState()
                 if case .unavailable = lastState { Self.interruptAbsence() }
                 if case .visible(let f) = lastState {
+                    if signals?.registered(since: wake) == true {
+                        stable = f
+                        break
+                    }
                     if firstSeen == nil { firstSeen = Date() }
                     if let p = prev, abs(p.midX - f.midX) < 1, abs(p.midY - f.midY) < 1 {
                         count += 1
@@ -439,7 +454,7 @@ final class ControlCenterMenuBarHider {
                     } else { count = 0 }
                     prev = f
                 } else { prev = nil; count = 0; firstSeen = nil }
-                Thread.sleep(forTimeInterval: 0.15)
+                Thread.sleep(forTimeInterval: waking ? 0.1 : 0.15)
             }
 
             var confirmedHidden = false
@@ -456,8 +471,14 @@ final class ControlCenterMenuBarHider {
             if attempted {
                 // Live allowed -> disallowed transition. MenuBarAgent only unregisters the
                 // icon's scene when it observes this change while running (no restart, no mouse).
+                let waiter = signals?.arm()
                 _ = Self.writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: true)
-                Thread.sleep(forTimeInterval: 1.5)
+                if let waiter {
+                    // This event covers the whole allowlist. Always verify removal via AX.
+                    _ = waiter.wait(timeout: .now() + 0.5)
+                } else {
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
                 _ = Self.writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: false)
                 // Verify the icon actually went away.
                 let verification: TimeInterval = firstLoginFlip ? 1.2 : 3
@@ -604,8 +625,13 @@ final class ControlCenterMenuBarHider {
         workspaceObservers.append(
             nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(1.5))
-                    self?.ensureHidden(forceRestart: false)
+                    guard let self, self.isRunning else { return }
+                    self.wakeWindowEnds = Date().addingTimeInterval(15)
+                    self.ensureHidden()
+                    let currentSession = self.session
+                    try? await Task.sleep(for: .seconds(5))
+                    guard self.session == currentSession else { return }
+                    self.ensureHidden()
                 }
             }
         )

@@ -5,6 +5,7 @@ import os
 /// Live Activity or re-shows its fallback menu bar icon, instead of waiting for a timer.
 @MainActor
 final class LiveActivityLogWatcher {
+    nonisolated let signals = WakeSignals()
     private var process: Process?
     private let onConnection: @MainActor (pid_t) -> Void
     private let onEvent: @MainActor () -> Void
@@ -33,11 +34,12 @@ final class LiveActivityLogWatcher {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
         p.arguments = [
             "stream", "--style", "compact", "--level", "default", "--predicate",
-            #"(process == "MenuBarAgent" AND category == "liveActivities" AND eventMessage CONTAINS "active") OR (process == "MenuBarAgent" AND category == "scenes" AND eventMessage CONTAINS "clientDidConnectWith" AND eventMessage CONTAINS "AXVisualSupportAgent") OR (process == "AXVisualSupportAgent" AND eventMessage CONTAINS "Showing the menu extra")"#
+            #"(process == "MenuBarAgent" AND ((category == "SystemItemMenuBarPreferences" AND eventMessage CONTAINS "trackedApplications") OR (category == "ProcessWorkspace" AND eventMessage CONTAINS "Registered new scene" AND eventMessage CONTAINS "AXVisualSupportAgent"))) OR (process == "MenuBarAgent" AND category == "liveActivities" AND eventMessage CONTAINS "active") OR (process == "MenuBarAgent" AND category == "scenes" AND eventMessage CONTAINS "clientDidConnectWith" AND eventMessage CONTAINS "AXVisualSupportAgent") OR (process == "AXVisualSupportAgent" AND eventMessage CONTAINS "Showing the menu extra")"#
         ]
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
+        let signals = signals
         let onConnection = onConnection
         let onEvent = onEvent
         // One buffer per process. The handler runs serially; the lock just makes that checkable.
@@ -61,6 +63,7 @@ final class LiveActivityLogWatcher {
                 // Ignore the stream header (it echoes the predicate, including "Showing the menu
                 // extra") and "dismissed" states.
                 if line.hasPrefix("Filtering the log data") { continue }
+                signals.observe(line)
                 if let pid = Self.connectedAgent(in: line) {
                     Task { @MainActor in onConnection(pid) }
                 } else if line.contains(": active") || line.contains("Showing the menu extra") {
@@ -94,4 +97,32 @@ final class LiveActivityLogWatcher {
     }
 
     isolated deinit { stop() }
+}
+
+// Log delivery is advisory. Require an AX hit on the target before any write.
+final class WakeSignals: Sendable {
+    private let registration = OSAllocatedUnfairLock(initialState: Date.distantPast)
+    private let pending = OSAllocatedUnfairLock<DispatchSemaphore?>(initialState: nil)
+
+    func observe(_ line: String) {
+        guard line.contains(" MenuBarAgent[") else { return }
+        if line.contains("Registered new scene:"), line.contains("com.apple.accessibility.AXVisualSupportAgent") {
+            registration.withLock { $0 = Date() }
+        } else if line.contains("Preferences: changed 'trackedApplications'") {
+            pending.withLock { waiter in
+                waiter?.signal()
+                waiter = nil
+            }
+        }
+    }
+
+    func registered(since wake: Date) -> Bool {
+        registration.withLock { $0 >= wake && Date().timeIntervalSince($0) < 3 }
+    }
+
+    func arm() -> DispatchSemaphore {
+        let waiter = DispatchSemaphore(value: 0)
+        pending.withLock { $0 = waiter }
+        return waiter
+    }
 }
