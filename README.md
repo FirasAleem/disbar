@@ -1,8 +1,18 @@
+<h1 align="center">
+  <img src="Assets/icon.png" alt="" width="40" height="40" align="middle">
+  Disbar
+</h1>
+
 <p align="center">
-  <img src="Assets/icon.png" alt="Disbar App Icon" width="128" height="128">
+  Hide the <strong>System &amp; App Protection Override</strong> Live Activity and menu bar icon.<br>
+  SIP stays enabled. Disbar adds no icon to your Dock or menu bar.
 </p>
 
-<h1 style="text-align: center;">Disbar</h1>
+<p align="center">
+  <strong><a href="https://github.com/stuible/disbar/releases/latest">Download Disbar</a></strong>
+  &nbsp;·&nbsp; <a href="#install-with-homebrew">Install with Homebrew</a>
+  &nbsp;·&nbsp; macOS 27.3+ on Apple Silicon
+</p>
 
 <p align="center">
   <picture>
@@ -10,8 +20,6 @@
     <img src="Assets/screenshots/main-light.png" alt="Disbar's window: Disbar is on, hiding the Live Activity and its menu bar icon. The Live Activity is set to Hidden for All Apps and the menu bar icon is off." width="500">
   </picture>
 </p>
-
-A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protection Override** Live Activity and fallback menu bar icon, without disabling SIP or leaving an icon in your Dock or menu bar.
 
 ## Features
 
@@ -22,8 +30,6 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 ## Download & Install
 
 **[Download the latest release (`Disbar.dmg`)](https://github.com/stuible/disbar/releases/latest)** (macOS 27.3+, Apple Silicon).
-
-Prefer Homebrew? See [Install with Homebrew](#install-with-homebrew).
 
 1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
 2. **Open Disbar** and follow the setup assistant:
@@ -46,8 +52,6 @@ Prefer Homebrew? See [Install with Homebrew](#install-with-homebrew).
 
 Open Disbar and choose **Disbar › Uninstall Disbar…**. Disbar restores the menu bar and Live Activity settings it saved before changing them, removes itself from Login Items, and moves itself to the Trash.
 
----
-
 ## Why?
 
 In macOS 27.3, apps granted **System & App Protection Override** (formerly _Accessibility_ in earlier macOS versions) trigger a persistent Live Activity (and Dynamic Island pill on supported MacBook Pros). Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden through normal macOS settings.
@@ -61,8 +65,6 @@ Older versions did not save original settings. Disbar leaves settings without a 
 - **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
 
----
-
 ## Install with Homebrew
 
 ```bash
@@ -71,8 +73,6 @@ brew install --cask stuible/tap/disbar
 ```
 
 Then open Disbar from Applications and follow the setup above. Disbar updates itself, so `brew upgrade` isn't needed. Use `brew uninstall --cask disbar` to remove it. Casks newer than 1.3.3 run Disbar’s restore command before removal. For older casks, use **Uninstall…** in Disbar first.
-
----
 
 ## Building from Source (Developers)
 
@@ -124,8 +124,6 @@ xcrun stapler staple build/Disbar.app
 spctl --assess --type execute --verbose=4 build/Disbar.app
 ```
 
----
-
 ## Credits
 
 - **Hiding the menu bar icon:** the `NSStatusItem VisibleCC Item-0` setting was found by [u/JBMLHHT](https://www.reddit.com/user/JBMLHHT/) in [this r/MacOSBeta thread](https://www.reddit.com/r/MacOSBeta/comments/1yalagn/), with an updated command [shared by @itspdfu](https://x.com/itspdfu/status/2127992406125498643). The Control Center `trackedApplications` allowlist script comes from the [r/MacOSBeta](https://www.reddit.com/r/MacOSBeta/) macOS 27.3 RC thread.
@@ -135,3 +133,7 @@ spctl --assess --type execute --verbose=4 build/Disbar.app
 ## License
 
 MIT
+
+<p align="center">
+  <img src="Assets/icon.png" alt="" width="128" height="128">
+</p>
