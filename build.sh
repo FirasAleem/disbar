@@ -53,6 +53,8 @@ if [[ -d "$ROOT_DIR/Assets/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>
 elif [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
     cp "$ROOT_DIR/Assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
+# Screenshots for the Full Disk Access guide (also used by docs/full-disk-access.md).
+ditto "$ROOT_DIR/Assets/full-disk-access" "$RESOURCES_DIR/full-disk-access"
 
 swiftc \
     -O \

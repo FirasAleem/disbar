@@ -2,8 +2,9 @@ import SwiftUI
 
 struct RootView: View {
     @State private var model = AppModel()
-    @State private var showingSetup = !MenuBarHidingManager.shared.hasCompletedOnboarding
-    @State private var permissionsOnly = false
+    // Reopened after macOS quit Disbar while it waited for Full Disk Access: go back to that step.
+    @State private var showingSetup = !MenuBarHidingManager.shared.hasCompletedOnboarding || AccessRelauncher.isResuming
+    @State private var permissionsOnly = MenuBarHidingManager.shared.hasCompletedOnboarding && AccessRelauncher.isResuming
 
     var body: some View {
         content
