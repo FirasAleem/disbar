@@ -6,12 +6,12 @@ struct AccessStep: View {
     var permissionsOnly = false
     let onBack: () -> Void
     let onContinue: () -> Void
-    @State private var showsFolders = true
+    @State private var showsFolders = false
 
     var body: some View {
         VStack(spacing: 0) {
             SetupHeader(title: "Allow Access",
-                        subtitle: "Disbar hides the Live Activity and menu bar icon by changing two protected macOS settings. Turn on Full Disk Access so it can.")
+                        subtitle: "Disbar hides the Live Activity and menu bar icon by changing two protected macOS settings. Add Disbar to Full Disk Access so it can.")
                 .padding(.horizontal, 24)
             Form {
                 Section {
@@ -21,6 +21,9 @@ struct AccessStep: View {
                         FormRowLabel(title: "Full Disk Access", subtitle: "Required to change protected macOS settings.") {
                             IconTile("externaldrive.fill", color: .gray)
                         }
+                    }
+                    if model.access != .full {
+                        FullDiskAccessSteps()
                     }
                     LabeledContent {
                         if model.protectionOverrideAllowed {
@@ -70,10 +73,6 @@ struct AccessStep: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 20)
-        .onAppear { showsFolders = model.access != .full }
-        .onChange(of: model.access) { _, access in
-            if access == .full { showsFolders = false }
-        }
     }
 
     @ViewBuilder

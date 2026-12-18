@@ -8,7 +8,8 @@ struct SetupView: View {
     let onDone: () -> Void
 
     enum Step: Int { case welcome = 1, access, choose }
-    @State private var step = Step.welcome
+    /// Reopened after macOS quit Disbar during setup: pick up at Allow Access.
+    @State private var step = AccessRelauncher.isResuming ? Step.access : Step.welcome
 
     var body: some View {
         Group {

@@ -155,6 +155,9 @@ final class AppModel {
         preferencesAccess = preferences
         // Access was just granted: apply right away, no Quit & Reopen needed.
         if gained { MenuBarHidingManager.shared.startIfActive() }
+        if gained && controlCenter && preferences {
+            NotificationCenter.default.post(name: .disbarAccessGranted, object: nil)
+        }
     }
 
     /// Polls while the window is open, so granting access in System Settings shows up right away.

@@ -17,6 +17,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         MenuBarHidingManager.shared.startIfActive(forceReapply: forceReapply)
 
+        NotificationCenter.default.addObserver(forName: .disbarAccessGranted, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.accessGranted() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification,
+                                                          object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AccessRelauncher.disarm() }
+        }
+
         if !isBackgroundLaunch {
             showSettingsWindow()
         }
@@ -35,6 +43,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         source.resume()
         terminationSource = source
+    }
+
+    /// Full Disk Access was just turned on: stop the relaunch helper, close the guide, and bring the
+    /// window back in front of System Settings.
+    private func accessGranted() {
+        AccessRelauncher.disarm()
+        FullDiskAccessGuidePanel.close()
+        if settingsWindow?.isVisible == true { showSettingsWindow() }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        AccessRelauncher.handleTermination()
+        return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -150,6 +171,7 @@ extension Notification.Name {
     static let disbarShowPermissions = Notification.Name("DisbarShowPermissions")
     static let disbarWindowWillClose = Notification.Name("DisbarWindowWillClose")
     static let disbarShowSettings = Notification.Name("DisbarShowSettings")
+    static let disbarAccessGranted = Notification.Name("DisbarAccessGranted")
 }
 
 @main
