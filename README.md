@@ -19,8 +19,6 @@
   </picture>
 </p>
 
-**macOS 27.4 beta support is experimental.** Disbar 1.4.1 changes how it saves menu bar preferences to address reports of the icon staying visible. We’ve tested these changes on 27.3. If you try 27.4, please share your macOS build and whether the icon stays hidden after wake in [issue #12](https://github.com/stuible/disbar/issues/12).
-
 ## Features
 
 - **Hides the Protection Override Live Activity** (and the Dynamic Island pill on supported MacBook Pros) for every app that uses it, or only for the apps you choose.
@@ -64,6 +62,8 @@ Older versions did not save original settings. Disbar leaves settings without a 
 - **Hide Fallback Menu Bar Icon:** uses `CFPreferences` to turn off `AXVisualSupportAgent`’s status item in both user-wide and Mac-specific preferences. In Control Center’s `trackedApplications` list, Disbar changes only `isAllowed` for an existing entry, preserving its other settings. If the icon still shows, Disbar briefly marks it as allowed and then not allowed again while `MenuBarAgent` is running. `MenuBarAgent` treats that change as the user removing the icon, so no ⌘-drag is needed. When you hide a Live Activity yourself, or after the Mac wakes, Disbar removes the icon as soon as it appears.
 - **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
+
+**macOS 27.4 beta support is experimental.** Disbar 1.4.1 changes how it saves menu bar preferences to address reports of the icon staying visible. We’ve tested these changes on 27.3. If you try 27.4, please share your macOS build and whether the icon stays hidden after wake in [issue #12](https://github.com/stuible/disbar/issues/12).
 
 ## Install with Homebrew
 
