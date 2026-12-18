@@ -5,6 +5,34 @@
     <link>https://raw.githubusercontent.com/stuible/disbar/main/appcast.xml</link>
 <!-- ITEMS -->
     <item>
+      <title>Disbar 1.4.1</title>
+      <pubDate>Fri, 18 Dec 2026 08:49:12 +0000</pubDate>
+      <sparkle:version>10</sparkle:version>
+      <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<h4>Experimental macOS 27.4 beta support</h4>
+<p>Disbar now updates menu bar preferences directly to address reports that the Protection Override icon stays visible on macOS 27.4 beta. We've tested these changes on 27.3. If you try 27.4, please share your results in <a href="https://github.com/stuible/disbar/issues/12">issue #12</a>.</p>
+<h4>Menu bar improvements</h4>
+<ul>
+<li>Preserve existing Control Center settings when hiding the icon.</li>
+<li>Save and restore the icon's visibility separately for your user account and this Mac.</li>
+<li>Leave visibility settings alone if Disbar can't read the Control Center list.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/stuible/disbar/releases/download/v1.4.1/Disbar-1.4.1.zip" sparkle:edSignature="jHRQJUl5RIagQBeMecTaa5/gIlnE8Qi7slTMaukEFIi4HhlfVHwt7LVP1fCA4GTNwDhzuUuCZ4X7ud1QMh8+DA==" length="4984919" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Disbar 1.4.0</title>
       <pubDate>Fri, 18 Dec 2026 01:03:07 +0000</pubDate>
       <sparkle:version>9</sparkle:version>
