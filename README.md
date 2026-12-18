@@ -13,6 +13,17 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
   </picture>
 </p>
 
+## Features
+
+- **Hides the Protection Override Live Activity** (and the Dynamic Island pill on supported MacBook Pros) for every app that uses it, or only for the apps you choose.
+- **Hides the fallback menu bar icon** that macOS shows in its place, and keeps it gone after restarts and wake from sleep.
+- **Per-app control:** a list of every app that uses Protection Override, most recently used first, with a switch for each and a choice for apps Disbar hasn't seen yet.
+- **Catches new apps within a second or two** by following MenuBarAgent's Live Activity events in the unified log.
+- **Stays out of the way:** no Dock or menu bar icon of its own. It runs in the background and opens its window only when you open it.
+- **Clear status:** one line at the top of the window says what Disbar is hiding, or what needs attention, with a button to fix it.
+- **Keeps SIP on:** Disbar only changes macOS settings files and never touches system files.
+- **Undoes itself:** uninstalling restores the menu bar and Live Activity settings Disbar saved before changing them.
+- **Updates itself** with Sparkle.
 
 ## Download & Install
 
