@@ -22,6 +22,7 @@ final class MenuBarHidingManager {
             let hider = ControlCenterMenuBarHider.shared
             hider.hidesIcon = newValue
             if newValue {
+                hider.expectIcon()
                 start()
             } else {
                 // Restoring stops the watchers; restart them if Live Activities still need hiding.
@@ -52,6 +53,12 @@ final class MenuBarHidingManager {
 
     var statusError: String? {
         ControlCenterMenuBarHider.shared.statusError
+    }
+
+    /// The user just hid a Live Activity, so macOS is about to show the menu bar icon in its place.
+    func startExpectingIcon() {
+        ControlCenterMenuBarHider.shared.expectIcon()
+        startIfActive()
     }
 
     func startIfActive(forceReapply: Bool = false) {

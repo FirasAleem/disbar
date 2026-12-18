@@ -58,7 +58,11 @@ final class AppModel {
         ProtectionOverrideManager.setModeInBackground(newMode) { [weak self] clients in
             self?.clients = clients
             self?.mode = ProtectionOverrideManager.mode
-            MenuBarHidingManager.shared.startIfActive()
+            if newMode.hides {
+                MenuBarHidingManager.shared.startExpectingIcon()
+            } else {
+                MenuBarHidingManager.shared.startIfActive()
+            }
         }
     }
 
@@ -79,6 +83,7 @@ final class AppModel {
         }
         ProtectionOverrideManager.setHiddenInBackground(hidden, forClients: [client.id]) { [weak self] in
             self?.clients = $0
+            if hidden { MenuBarHidingManager.shared.startExpectingIcon() }
         }
     }
 

@@ -101,7 +101,7 @@ final class ControlCenterMenuBarHider {
         session += 1
         guard isRunning else { return }
         isRunning = false
-        wakeWindowEnds = .distantPast
+        iconExpectedUntil = .distantPast
         pendingEventWork.forEach { $0.cancel() }
         verifyTimer?.invalidate()
         verifyTimer = nil
@@ -181,7 +181,7 @@ final class ControlCenterMenuBarHider {
     /// shortly after (macOS registers the new client in DisplayInUseState a moment later).
     private func handleLogEvent() {
         guard isRunning else { return }
-        if Date() < wakeWindowEnds {
+        if Date() < iconExpectedUntil {
             ensureHidden()
         }
         // A new event restarts the schedule, so a burst of events runs it once.
@@ -194,6 +194,12 @@ final class ControlCenterMenuBarHider {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             return work
         }
+    }
+
+    /// macOS is about to show the icon (the Mac woke, or the user just hid a Live Activity): remove it
+    /// as soon as MenuBarAgent registers it instead of waiting for it to stay on screen for 3 s.
+    func expectIcon() {
+        iconExpectedUntil = Date().addingTimeInterval(15)
     }
 
     func ensureHidden(forceRestart: Bool = false) {
@@ -370,7 +376,9 @@ final class ControlCenterMenuBarHider {
     }
 
     private var didStartOnce = false
-    private var wakeWindowEnds: Date = .distantPast
+    /// Until then the icon is known to be on its way (after wake, or right after the user hid a Live
+    /// Activity), so the first removal skips the settle delay.
+    private var iconExpectedUntil: Date = .distantPast
     private var launchWindowEnds: Date = .distantPast
 
     /// The icon must stay on screen this long before an automatic attempt, so we don't race
@@ -463,11 +471,11 @@ final class ControlCenterMenuBarHider {
         let target = targetBundleID
         let inLaunchWindow = Date() < launchWindowEnds
         let firstLoginFlip = !manual && inLaunchWindow && lastFlipAttempt == .distantPast
-        let waking = !manual && Date() < wakeWindowEnds
-        // After wake the item can appear seconds after the notification. Keep watching
-        // for it, but shorten the first flip only. Failed attempts retain normal pacing.
+        let waking = !manual && Date() < iconExpectedUntil
+        // After wake, or after the user hides a Live Activity, the item can appear seconds later.
+        // Keep watching for it, but shorten the first flip only. Failed attempts retain normal pacing.
         let signals = waking && consecutiveFlipFailures == 0 ? logWatcher?.signals : nil
-        let wake = wakeWindowEnds.addingTimeInterval(-15)
+        let wake = iconExpectedUntil.addingTimeInterval(-15)
         let normalSettle = inLaunchWindow ? loginSettleDelay : iconSettleDelay
         let settle = manual ? 0 : (waking ? 0.3 : normalSettle)
 
@@ -669,7 +677,7 @@ final class ControlCenterMenuBarHider {
             nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.isRunning else { return }
-                    self.wakeWindowEnds = Date().addingTimeInterval(15)
+                    self.expectIcon()
                     self.ensureHidden()
                     let currentSession = self.session
                     try? await Task.sleep(for: .seconds(5))
