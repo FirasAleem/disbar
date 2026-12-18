@@ -14,6 +14,9 @@ struct RootView: View {
                     showingSetup = false
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .disbarWindowWillClose)) { _ in
+                model.resetListOrder()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .disbarShowPermissions)) { _ in
                 permissionsOnly = MenuBarHidingManager.shared.hasCompletedOnboarding
                 showingSetup = true

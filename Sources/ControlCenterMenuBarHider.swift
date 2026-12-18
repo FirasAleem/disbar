@@ -133,6 +133,7 @@ final class ControlCenterMenuBarHider {
         let key = statusItemKey
         workQueue.async {
             let changed = UserDefaults.standard.object(forKey: Self.visibleBackup) != nil ||
+                UserDefaults.standard.object(forKey: Self.anyHostBackup) != nil ||
                 UserDefaults.standard.object(forKey: Self.trackedBackup) != nil
             let ok = Self.restoreMenu(domain: domain, target: target, key: key)
             if ok && changed && (restartMenuBar || !Self.iconReturnsWithoutRestart()) {
@@ -730,151 +731,115 @@ final class ControlCenterMenuBarHider {
         targetBundleID: String,
         statusItemKey: String
     ) -> ApplyResult {
+        let entries: [Any]
+        do {
+            entries = try readTrackedArray(domainPath: domainPath)
+        } catch MenuReadError.unavailable {
+            return .failed("Could not read Control Center preferences. Check Full Disk Access.")
+        } catch {
+            return .unsupported("Could not parse trackedApplications.")
+        }
+
         var didChange = false
-
-        // Step 1: Ensure NSStatusItem VisibleCC Item-0 is false
-        let currentVisible = runProcessOutput(
-            "/usr/bin/defaults",
-            arguments: ["-currentHost", "read", targetBundleID, statusItemKey]
-        )?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if currentVisible != "0" {
+        for scope in VisibilityScope.allCases {
+            let host = scope.host
+            guard CFPreferencesSynchronize(targetBundleID as CFString, kCFPreferencesCurrentUser, host) else {
+                return .failed("Could not read AXVisualSupportAgent preferences.")
+            }
+            let raw = CFPreferencesCopyValue(statusItemKey as CFString, targetBundleID as CFString,
+                                             kCFPreferencesCurrentUser, host)
+            guard raw == nil || raw is Bool else { return .unsupported("Unknown menu visibility value.") }
+            if raw as? Bool == false { continue }
             let defaults = UserDefaults.standard
-            if defaults.object(forKey: visibleBackup) == nil {
-                defaults.set(currentVisible ?? "missing", forKey: visibleBackup)
+            if defaults.object(forKey: scope.backup) == nil {
+                defaults.set(raw == nil ? "missing" : "1", forKey: scope.backup)
             }
-            let status = runProcess(
-                "/usr/bin/defaults",
-                arguments: ["-currentHost", "write", targetBundleID, statusItemKey, "-bool", "false"]
-            )
-            if status != 0 {
-                return .failed("Failed to write AXVisualSupportAgent preference (exit \(status)).")
+            guard writePreference(false, key: statusItemKey, domain: targetBundleID, host: host) else {
+                return .failed("Could not write AXVisualSupportAgent preferences.")
             }
             didChange = true
         }
 
-        // Step 2: Export group.com.apple.controlcenter and inspect trackedApplications
-        guard let outerData = runProcessData("/usr/bin/defaults", arguments: ["export", domainPath, "-"]),
-              !outerData.isEmpty else {
-            return .failed("Could not read group.com.apple.controlcenter (check Full Disk Access).")
+        if let index = entryIndex(entries, target: targetBundleID),
+           let value = entries[index + 1] as? [String: Any], value["isAllowed"] as? Bool == false {
+            return didChange ? .applied : .alreadyApplied
         }
-
-        guard let outerObj = try? PropertyListSerialization.propertyList(from: outerData, options: [], format: nil),
-              let outerDict = outerObj as? [String: Any] else {
-            return .unsupported("Could not parse group.com.apple.controlcenter plist.")
+        guard updateTrackedEntry(entries, domain: domainPath, target: targetBundleID, allowed: false) else {
+            return .failed("Could not update trackedApplications.")
         }
-
-        var trackedArray: [Any] = []
-        if let raw = outerDict["trackedApplications"] {
-            guard let trackedData = raw as? Data else { return .unsupported("Invalid trackedApplications data.") }
-            if let innerObj = try? PropertyListSerialization.propertyList(from: trackedData, options: [], format: nil),
-               let arr = innerObj as? [Any], arr.count.isMultiple(of: 2) {
-                trackedArray = arr
-            } else {
-                return .unsupported("Could not parse trackedApplications binary plist.")
-            }
-        }
-
-        // Check if targetBundleID is already present with isAllowed == false
-        var alreadyDisallowed = false
-        var existingIndex: Int?
-        var i = 0
-        while i + 1 < trackedArray.count {
-            if bundleID(fromKey: trackedArray[i]) == targetBundleID {
-                existingIndex = i
-                if let valDict = trackedArray[i + 1] as? [String: Any],
-                   let allowed = valDict["isAllowed"] as? Bool,
-                   allowed == false {
-                    alreadyDisallowed = true
-                }
-                break
-            }
-            i += 2
-        }
-
-        if !alreadyDisallowed {
-            saveTrackedEntry(trackedArray, target: targetBundleID)
-            if let idx = existingIndex {
-                trackedArray.remove(at: idx + 1)
-                trackedArray.remove(at: idx)
-            }
-
-            let keyDict: [String: Any] = ["bundle": ["_0": targetBundleID]]
-            let valDict: [String: Any] = [
-                "isAllowed": false,
-                "location": keyDict,
-                "menuItemLocations": [keyDict]
-            ]
-
-            trackedArray.insert(valDict, at: 0)
-            trackedArray.insert(keyDict, at: 0)
-
-            guard let newTrackedData = try? PropertyListSerialization.data(
-                fromPropertyList: trackedArray,
-                format: .binary,
-                options: 0
-            ) else {
-                return .failed("Failed to serialize updated trackedApplications plist.")
-            }
-
-            let hexString = newTrackedData.map { String(format: "%02x", $0) }.joined()
-            let writeStatus = runProcess(
-                "/usr/bin/defaults",
-                arguments: ["write", domainPath, "trackedApplications", "-data", hexString]
-            )
-            if writeStatus != 0 {
-                return .failed("Failed to write trackedApplications (exit \(writeStatus)).")
-            }
-            didChange = true
-        }
-
-        return didChange ? .applied : .alreadyApplied
+        return .applied
     }
 
-    private nonisolated static func readTrackedArray(domainPath: String) -> [Any]? {
-        guard let outerData = runProcessData("/usr/bin/defaults", arguments: ["export", domainPath, "-"]),
-              let outerDict = (try? PropertyListSerialization.propertyList(from: outerData, options: [], format: nil)) as? [String: Any] else {
-            return nil
+    private enum VisibilityScope: CaseIterable {
+        case current, any
+
+        var host: CFString {
+            self == .current ? kCFPreferencesCurrentHost : kCFPreferencesAnyHost
         }
-        guard let raw = outerDict["trackedApplications"] else { return [] }
+
+        var backup: String {
+            self == .current ? visibleBackup : anyHostBackup
+        }
+    }
+
+    private nonisolated static func writePreference(_ value: Any?, key: String, domain: String, host: CFString) -> Bool {
+        CFPreferencesSetValue(key as CFString, value as CFPropertyList?, domain as CFString,
+                              kCFPreferencesCurrentUser, host)
+        return CFPreferencesSynchronize(domain as CFString, kCFPreferencesCurrentUser, host)
+    }
+
+    private enum MenuReadError: Error { case unavailable, malformed }
+
+    private nonisolated static func readTrackedArray(domainPath: String) throws -> [Any] {
+        let domain = domainPath as CFString
+        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) else {
+            throw MenuReadError.unavailable
+        }
+        guard let raw = CFPreferencesCopyValue("trackedApplications" as CFString, domain,
+                                               kCFPreferencesCurrentUser, kCFPreferencesAnyHost) else {
+            // An inaccessible domain must never be treated as an empty allowlist.
+            guard let keys = CFPreferencesCopyKeyList(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost),
+                  CFArrayGetCount(keys) > 0 else { throw MenuReadError.unavailable }
+            return []
+        }
         guard let data = raw as? Data,
               let entries = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [Any],
-              entries.count.isMultiple(of: 2) else { return nil }
+              entries.count.isMultiple(of: 2) else { throw MenuReadError.malformed }
         return entries
     }
 
-    private nonisolated static func readTrackedAllowed(domainPath: String, targetBundleID: String) -> Bool? {
-        guard let arr = readTrackedArray(domainPath: domainPath) else { return nil }
-        var i = 0
-        while i + 1 < arr.count {
-            if bundleID(fromKey: arr[i]) == targetBundleID {
-                return (arr[i + 1] as? [String: Any])?["isAllowed"] as? Bool
-            }
-            i += 2
-        }
-        return nil
+    private nonisolated static func entryIndex(_ entries: [Any], target: String) -> Int? {
+        stride(from: 0, to: entries.count, by: 2).first { bundleID(fromKey: entries[$0]) == target }
     }
 
-    /// Writes (replacing any existing) the trackedApplications entry for the target with the given isAllowed.
     private nonisolated static func writeTrackedEntry(domainPath: String, targetBundleID: String, allowed: Bool) -> Bool {
-        guard var arr = readTrackedArray(domainPath: domainPath) else { return false }
-        saveTrackedEntry(arr, target: targetBundleID)
-        var i = 0
-        while i + 1 < arr.count {
-            if bundleID(fromKey: arr[i]) == targetBundleID {
-                arr.remove(at: i + 1); arr.remove(at: i)
-                break
-            }
-            i += 2
-        }
-        let keyDict: [String: Any] = ["bundle": ["_0": targetBundleID]]
-        arr.insert(["isAllowed": allowed, "location": keyDict, "menuItemLocations": [keyDict]] as [String: Any], at: 0)
-        arr.insert(keyDict, at: 0)
-        guard let data = try? PropertyListSerialization.data(fromPropertyList: arr, format: .binary, options: 0) else { return false }
-        let hex = data.map { String(format: "%02x", $0) }.joined()
-        return runProcess("/usr/bin/defaults", arguments: ["write", domainPath, "trackedApplications", "-data", hex]) == 0
+        guard let entries = try? readTrackedArray(domainPath: domainPath) else { return false }
+        return updateTrackedEntry(entries, domain: domainPath, target: targetBundleID, allowed: allowed)
     }
 
+    private nonisolated static func updateTrackedEntry(_ entries: [Any], domain: String, target: String, allowed: Bool) -> Bool {
+        var updated = entries
+        if let index = entryIndex(entries, target: target) {
+            guard var value = entries[index + 1] as? [String: Any] else { return false }
+            value["isAllowed"] = allowed
+            updated[index + 1] = value
+        } else {
+            let key = ["bundle": ["_0": target]]
+            let value: [String: Any] = ["isAllowed": allowed, "location": key, "menuItemLocations": [key]]
+            updated.insert(contentsOf: [key, value], at: 0)
+        }
+        saveTrackedEntry(entries, target: target)
+        return writeTrackedArray(updated, domain: domain)
+    }
+
+    private nonisolated static func writeTrackedArray(_ entries: [Any], domain: String) -> Bool {
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0) else {
+            return false
+        }
+        return writePreference(data, key: "trackedApplications", domain: domain, host: kCFPreferencesAnyHost)
+    }
+
+    private nonisolated static let anyHostBackup = "originalMenuVisibilityAnyHost"
     private nonisolated static let visibleBackup = "originalMenuVisibility"
     private nonisolated static let trackedBackup = "originalTrackedEntry"
 
@@ -882,7 +847,7 @@ final class ControlCenterMenuBarHider {
     private nonisolated static func saveTrackedEntry(_ entries: [Any], target: String) {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: trackedBackup) == nil else { return }
-        let index = stride(from: 0, to: entries.count - 1, by: 2).first { bundleID(fromKey: entries[$0]) == target }
+        let index = entryIndex(entries, target: target)
         let pair: [Any] = index.map { [entries[$0], entries[$0 + 1]] } ?? []
         defaults.set(pair, forKey: trackedBackup)
     }
@@ -890,30 +855,23 @@ final class ControlCenterMenuBarHider {
     private nonisolated static func restoreMenu(domain: String, target: String, key: String) -> Bool {
         let defaults = UserDefaults.standard
         let pair = defaults.array(forKey: trackedBackup)
-        let visibility = defaults.string(forKey: visibleBackup)
-        guard pair != nil || visibility != nil else { return true }
         if let pair {
-            guard var entries = readTrackedArray(domainPath: domain), entries.count.isMultiple(of: 2),
+            guard var entries = try? readTrackedArray(domainPath: domain),
                   pair.isEmpty || pair.count == 2 else { return false }
-            if let index = stride(from: 0, to: entries.count, by: 2).first(where: { bundleID(fromKey: entries[$0]) == target }) {
-                entries.removeSubrange(index..<(index + 2))
+            if let index = entryIndex(entries, target: target) {
+                entries.replaceSubrange(index..<(index + 2), with: pair)
+            } else {
+                entries.insert(contentsOf: pair, at: 0)
             }
-            entries.insert(contentsOf: pair, at: 0)
-            guard let data = try? PropertyListSerialization.data(fromPropertyList: entries, format: .binary, options: 0),
-                  runProcess("/usr/bin/defaults", arguments: ["write", domain, "trackedApplications", "-data",
-                      data.map { String(format: "%02x", $0) }.joined()]) == 0 else { return false }
+            guard writeTrackedArray(entries, domain: domain) else { return false }
+            defaults.removeObject(forKey: trackedBackup)
         }
-        if let visibility {
-            let args = visibility == "missing"
-                ? ["delete", target, key]
-                : ["write", target, key, "-bool", visibility == "1" ? "true" : "false"]
-            if runProcess("/usr/bin/defaults", arguments: ["-currentHost"] + args) != 0 {
-                guard visibility == "missing", runProcessOutput("/usr/bin/defaults",
-                    arguments: ["-currentHost", "read", target, key]) == nil else { return false }
-            }
+        for scope in VisibilityScope.allCases {
+            guard let original = defaults.string(forKey: scope.backup) else { continue }
+            let value: Bool? = original == "missing" ? nil : original == "1"
+            guard writePreference(value, key: key, domain: target, host: scope.host) else { return false }
+            defaults.removeObject(forKey: scope.backup)
         }
-        defaults.removeObject(forKey: trackedBackup)
-        defaults.removeObject(forKey: visibleBackup)
         return true
     }
 
@@ -944,6 +902,7 @@ final class ControlCenterMenuBarHider {
         }
     }
 
+    #if DISBAR_TEST
     private nonisolated static func runProcessData(_ path: String, arguments: [String]) -> Data? {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: path)
@@ -965,4 +924,5 @@ final class ControlCenterMenuBarHider {
         guard let data = runProcessData(path, arguments: arguments) else { return nil }
         return String(data: data, encoding: .utf8)
     }
+    #endif
 }

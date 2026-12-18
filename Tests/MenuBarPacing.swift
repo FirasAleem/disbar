@@ -121,12 +121,13 @@ func testHiddenClients() {
 extension ControlCenterMenuBarHider {
     static func testRestore() async {
         let target = "org.disbar.fixture.\(getpid())"
-        let domain = target + ".group"
+        let group = target + ".group"
+        let domain = NSHomeDirectory() + "/Library/Preferences/" + group
         let key = "example"
         let defaults = UserDefaults.standard
         defer {
             runProcess("/usr/bin/defaults", arguments: ["-currentHost", "delete", target])
-            for name in [domain, target, ProcessInfo.processInfo.processName] {
+            for name in [group, target, ProcessInfo.processInfo.processName] {
                 defaults.removePersistentDomain(forName: name)
             }
         }
@@ -137,13 +138,29 @@ extension ControlCenterMenuBarHider {
         precondition(runProcess("/usr/bin/defaults", arguments: ["write", domain, "trackedApplications", "-data", hex]) == 0)
         precondition(runProcess("/usr/bin/defaults", arguments: ["-currentHost", "write", target, key, "-bool", "true"]) == 0)
         precondition(applyIfNeeded(domainPath: domain, targetBundleID: target, statusItemKey: key).changed)
+        precondition(runProcessOutput("/usr/bin/defaults", arguments: ["read", target, key]) == "0\n")
+        guard case .alreadyApplied = applyIfNeeded(domainPath: domain, targetBundleID: target, statusItemKey: key) else {
+            preconditionFailure("A second application should require no changes")
+        }
         for allowed in [true, false] {
             precondition(writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: allowed))
+            let entries = try! readTrackedArray(domainPath: domain)
+            let value = entries[1] as! [String: Any]
+            precondition(value["extra"] as? String == "keep" && value["isAllowed"] as? Bool == allowed)
         }
         precondition(restoreMenu(domain: domain, target: target, key: key))
-        precondition(NSArray(array: readTrackedArray(domainPath: domain)!).isEqual(to: pair))
+        precondition(NSArray(array: try! readTrackedArray(domainPath: domain)).isEqual(to: pair))
         precondition(runProcessOutput("/usr/bin/defaults", arguments: ["-currentHost", "read", target, key]) == "1\n")
+        precondition(runProcessOutput("/usr/bin/defaults", arguments: ["read", target, key]) == nil)
         print("PASS: restore original menu visibility and complete tracked entry after repeated writes")
+
+        precondition(runProcess("/usr/bin/defaults", arguments: ["write", domain, "trackedApplications", "-data", "ff"]) == 0)
+        guard case .unsupported = applyIfNeeded(domainPath: domain, targetBundleID: target, statusItemKey: key) else {
+            preconditionFailure("Malformed allowlist should prevent all writes")
+        }
+        precondition(!writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: true))
+        precondition(runProcessOutput("/usr/bin/defaults", arguments: ["read", target, key]) == nil)
+        print("PASS: malformed allowlist blocks apply and live flips")
 
         typealias M = ProtectionOverrideManager
         let suite = UserDefaults(suiteName: target)!
@@ -160,7 +177,8 @@ extension ControlCenterMenuBarHider {
         await withCheckedContinuation { c in M.setModeInBackground(.shown) { _ in c.resume() } }
         M.applyInBackground()
         await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
-        precondition(M.persistedHiddenClients() == [])
+        // Shown undoes only Disbar's hides: "original" was hidden before Disbar, so it stays hidden.
+        precondition(M.persistedHiddenClients() == ["original"])
         // Hide again: clients hidden before Show was turned on come back, not just active ones.
         await withCheckedContinuation { c in M.setModeInBackground(.allApps) { _ in c.resume() } }
         precondition(Set(M.persistedHiddenClients() ?? []) == Set(["original", "active"] + me))

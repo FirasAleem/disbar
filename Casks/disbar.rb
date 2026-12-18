@@ -7,7 +7,7 @@ cask "disbar" do
   desc "Hides the macOS Protection Override Live Activity and menu bar icon"
   homepage "https://github.com/stuible/disbar"
 
-  depends_on macos: :tahoe
+  depends_on macos: :golden_gate
   depends_on arch: :arm64
 
   auto_updates true

@@ -39,6 +39,9 @@ enum AppMover {
                 try FileManager.default.trashItem(at: destination, resultingItemURL: nil)
             }
             try FileManager.default.copyItem(at: current, to: destination)
+            // The copy keeps the download's quarantine flag, so Gatekeeper would ask about it a
+            // second time. This copy is the one the user just approved, so clear the flag.
+            clearQuarantine(at: destination)
         } catch {
             let fail = NSAlert()
             fail.messageText = "Couldn't move Disbar"
@@ -60,6 +63,15 @@ enum AppMover {
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
         return true
+    }
+
+    private static func clearQuarantine(at url: URL) {
+        let name = "com.apple.quarantine"
+        removexattr(url.path, name, XATTR_NOFOLLOW)
+        guard let files = FileManager.default.enumerator(atPath: url.path) else { return }
+        for case let file as String in files {
+            removexattr(url.appendingPathComponent(file).path, name, XATTR_NOFOLLOW)
+        }
     }
 }
 
