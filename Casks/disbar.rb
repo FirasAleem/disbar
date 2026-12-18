@@ -20,7 +20,7 @@ cask "disbar" do
   else
     uninstall quit:   "com.stuible.Disbar",
               script: {
-                # Launch through LaunchServices so macOS checks Disbar's own Full Disk Access, not
+                # Launch through LaunchServices so macOS checks Disbar's own file access, not
                 # the terminal's. If the restore still fails, uninstall anyway; the saved originals
                 # are kept for a reinstall's in-app Uninstall.
                 executable:   "/usr/bin/open",

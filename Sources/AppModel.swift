@@ -18,7 +18,7 @@ final class AppModel {
     private(set) var openAtLogin = LoginItemManager.isEnabled
     private(set) var loginNeedsApproval = LoginItemManager.needsApproval
     private(set) var controlCenterAccess = FileAccess.controlCenterReadable()
-    /// Starts as a guess (Full Disk Access covers both), replaced by the real check in refresh().
+    /// Starts as a guess (one grant usually comes with the other), replaced by the real check in refresh().
     private(set) var preferencesAccess = FileAccess.controlCenterReadable()
     private(set) var protectionOverrideAllowed = AXIsProcessTrusted()
     private(set) var menuBarError: String?
@@ -129,6 +129,20 @@ final class AppModel {
         }
     }
 
+    /// The locations Disbar can't use yet.
+    var missingAccess: [FileAccess.Location] {
+        var missing: [FileAccess.Location] = []
+        if !controlCenterAccess { missing.append(.controlCenter) }
+        if !preferencesAccess { missing.append(.universalAccess) }
+        return missing
+    }
+
+    /// Asks for each missing location in an Open panel, then checks again right away.
+    func allowAccess(_ locations: [FileAccess.Location]? = nil) {
+        FileAccess.request(locations ?? missingAccess)
+        Task { await refreshAccess(maxAge: 0) }
+    }
+
     // MARK: - Refreshing
 
     func refresh() {
@@ -144,9 +158,9 @@ final class AppModel {
         Task { await refreshAccess() }
     }
 
-    private func refreshAccess() async {
+    private func refreshAccess(maxAge: TimeInterval? = nil) async {
         // The Preferences check writes a throwaway key, so repeat it often only while access is missing.
-        let maxAge: TimeInterval = preferencesAccess ? 30 : 3
+        let maxAge = maxAge ?? (preferencesAccess ? 30 : 3)
         let (controlCenter, preferences) = await Task.detached(priority: .utility) {
             (FileAccess.controlCenterReadable(), FileAccess.preferencesWritable(maxAge: maxAge))
         }.value
@@ -160,7 +174,7 @@ final class AppModel {
         }
     }
 
-    /// Polls while the window is open, so granting access in System Settings shows up right away.
+    /// Polls while the window is open, so granting access shows up right away.
     func monitor() async {
         refresh()
         var tick = 0
