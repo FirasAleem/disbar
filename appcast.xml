@@ -5,6 +5,41 @@
     <link>https://raw.githubusercontent.com/stuible/disbar/main/appcast.xml</link>
 <!-- ITEMS -->
     <item>
+      <title>Disbar 1.4.0</title>
+      <pubDate>Fri, 18 Dec 2026 01:03:07 +0000</pubDate>
+      <sparkle:version>9</sparkle:version>
+      <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<h3>What's new</h3>
+<ul>
+<li><strong>Choose which apps to hide.</strong> Set Live Activity to <strong>Hidden for Selected Apps</strong> to hide background apps while keeping the indicator visible for others. Use <strong>New apps</strong> to decide what happens when Disbar sees an app for the first time.</li>
+<li><strong>A redesigned window</strong> puts the current status and controls together. The setup assistant walks you through permissions and explains which two folders Disbar needs to access and why.</li>
+<li><strong>Faster menu bar cleanup.</strong> Disbar responds sooner when the icon returns after wake or when you hide a Live Activity yourself. The icon may still appear briefly while macOS recreates it.</li>
+</ul>
+<h3>Known issue</h3>
+<p>On the macOS 27.4 beta, macOS can prevent Disbar from hiding the menu bar icon. We're tracking this in <a href="https://github.com/stuible/disbar/issues/12">#12</a>.</p>
+<h3>Thank you</h3>
+<ul>
+<li><a href="https://github.com/Ein-Tim">@Ein-Tim</a> for suggesting per-app filtering (#15).</li>
+<li><a href="https://github.com/suishouen">@suishouen</a> for reporting the icon flashing after wake (#14).</li>
+<li><a href="https://github.com/adinklotz">@adinklotz</a> for asking which folders Disbar needs to access (#11).</li>
+<li><a href="https://github.com/MisterSilvereagle">@MisterSilvereagle</a> for flagging the macOS 27.4 beta issue (#12).</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/stuible/disbar/releases/download/v1.4.0/Disbar-1.4.0.zip" sparkle:edSignature="CI2v/OH57xVS4TOWwkvu5z04IafhQcJl2UpnngKBPRtsNf0vmvi/5OD1SDZifLEaaiVuF7SxmIh/50VIjb2/Bg==" length="4972909" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Disbar 1.3.4</title>
       <pubDate>Wed, 16 Dec 2026 18:57:13 +0000</pubDate>
       <sparkle:version>8</sparkle:version>
