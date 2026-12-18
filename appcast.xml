@@ -21,13 +21,19 @@ p { margin: 0 0 10px; }
 code { font: 12px ui-monospace, Menlo, monospace; }
 a { color: -apple-system-control-accent; }
 </style>
-<h4>Experimental macOS 27.4 beta support</h4>
-<p>Disbar now updates menu bar preferences directly to address reports that the Protection Override icon stays visible on macOS 27.4 beta. We've tested these changes on 27.3. If you try 27.4, please share your results in <a href="https://github.com/stuible/disbar/issues/12">issue #12</a>.</p>
+<h4>macOS 27.4 support</h4>
+<p>Disbar 1.4.1 fixes an issue that could leave the Protection Override icon visible on macOS 27.4. A user <a href="https://github.com/stuible/disbar/issues/12#issuecomment-7835865066">confirmed the fix on the 27.4 beta</a>.</p>
 <h4>Menu bar improvements</h4>
 <ul>
 <li>Preserve existing Control Center settings when hiding the icon.</li>
 <li>Save and restore the icon's visibility separately for your user account and this Mac.</li>
 <li>Leave visibility settings alone if Disbar can't read the Control Center list.</li>
+</ul>
+<h4>Thank you</h4>
+<ul>
+<li><a href="https://github.com/MisterSilvereagle">@MisterSilvereagle</a> for reporting the macOS 27.4 beta issue and sharing the error details and screenshot in <a href="https://github.com/stuible/disbar/issues/12">#12</a>.</li>
+<li><a href="https://github.com/YSP18SCM35Z">@YSP18SCM35Z</a> for pointing us to <a href="https://github.com/syscl/NoLive">NoLive</a> and confirming that Disbar 1.4.1 works on the 27.4 beta.</li>
+<li><a href="https://github.com/syscl">@syscl</a> and the NoLive contributors for sharing their approach to managing menu bar preferences. Their work helped guide the changes in this release.</li>
 </ul>
       ]]></description>
       <enclosure url="https://github.com/stuible/disbar/releases/download/v1.4.1/Disbar-1.4.1.zip" sparkle:edSignature="jHRQJUl5RIagQBeMecTaa5/gIlnE8Qi7slTMaukEFIi4HhlfVHwt7LVP1fCA4GTNwDhzuUuCZ4X7ud1QMh8+DA==" length="4984919" type="application/octet-stream"/>

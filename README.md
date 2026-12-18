@@ -9,7 +9,7 @@
 <p align="center">
   <strong><a href="https://github.com/stuible/disbar/releases/latest">Download Disbar</a></strong>
   &nbsp;·&nbsp; <a href="#install-with-homebrew">Install with Homebrew</a>
-  &nbsp;·&nbsp; macOS 27.3 and 27.4 (experimental)
+  &nbsp;·&nbsp; macOS 27.3 and 27.4
 </p>
 
 <p align="center">
@@ -63,7 +63,7 @@ Older versions did not save original settings. Disbar leaves settings without a 
 - **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
 
-**macOS 27.4 beta support is experimental.** Disbar 1.4.1 changes how it saves menu bar preferences to address reports of the icon staying visible. We’ve tested these changes on 27.3. If you try 27.4, please share your macOS build and whether the icon stays hidden after wake in [issue #12](https://github.com/stuible/disbar/issues/12).
+**macOS 27.4:** Use Disbar 1.4.1 or later. A user [confirmed the menu bar fix on the 27.4 beta](https://github.com/stuible/disbar/issues/12#issuecomment-7835865066).
 
 ## Install with Homebrew
 
