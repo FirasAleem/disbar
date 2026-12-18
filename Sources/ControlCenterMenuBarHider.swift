@@ -53,7 +53,7 @@ final class ControlCenterMenuBarHider {
 
     private init() {}
 
-    /// Checks whether this process has Full Disk Access to read the Control Center group container.
+    /// Checks whether this process can read (scoped access or Full Disk Access) the Control Center group container.
     var hasFullDiskAccess: Bool { Self.fullDiskAccessGranted() }
 
     /// Safe to call from any thread.
@@ -116,7 +116,7 @@ final class ControlCenterMenuBarHider {
     /// if the icon doesn't come back by itself.
     func disableAndRestore(then completion: @escaping @MainActor () -> Void = {}) {
         restorePreferences(restartMenuBar: false) { [weak self] ok in
-            if !ok { self?.statusError = "Could not restore menu bar settings. Check Full Disk Access." }
+            if !ok { self?.statusError = "Could not restore menu bar settings. Check Disbar’s access to its settings files." }
             completion()
         }
     }
@@ -211,7 +211,7 @@ final class ControlCenterMenuBarHider {
 
         guard hasFullDiskAccess else {
             isApplied = false
-            statusError = "Grant Full Disk Access to update macOS's Menu Bar allowlist."
+            statusError = "Allow access to the menu bar settings so Disbar can update them."
             return
         }
         guard !isApplying, forceRestart || !isFlipping else { return }
@@ -735,7 +735,7 @@ final class ControlCenterMenuBarHider {
         do {
             entries = try readTrackedArray(domainPath: domainPath)
         } catch MenuReadError.unavailable {
-            return .failed("Could not read Control Center preferences. Check Full Disk Access.")
+            return .failed("Could not read Control Center preferences. Check Disbar’s access to its settings files.")
         } catch {
             return .unsupported("Could not parse trackedApplications.")
         }

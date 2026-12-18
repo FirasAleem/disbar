@@ -31,22 +31,13 @@
 
 1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
 2. **Open Disbar** and follow the setup assistant:
-   - **Full Disk Access (required):** Disbar edits two of macOS's own settings files, in two protected folders:
-     - `~/Library/Group Containers/group.com.apple.controlcenter`: Control Center's "Allow in the Menu Bar" list, where Disbar marks the Protection Override icon as not allowed.
-     - `~/Library/Preferences`: the `com.apple.universalaccess` list of apps whose Live Activity is hidden.
+   - **Allow access (required):** Disbar edits two of macOS's own settings files. No Full Disk Access needed:
+     - **Menu bar settings:** Control Center's `Preferences` folder (in `~/Library/Group Containers/group.com.apple.controlcenter`), which lists the menu bar icons. Disbar marks the Protection Override icon as hidden there.
+     - **Live Activity settings:** `~/Library/Preferences/com.apple.universalaccess.plist`, macOS's list of apps with a hidden Live Activity. Disbar adds apps to it.
 
-     To add Disbar to Full Disk Access:
-     1. Click **Open Settings…** in Disbar, then click **Full Disk Access** in Privacy & Security.
-     2. Click **+** below the list, choose **Disbar**, then click **Add**.
-     3. Click **Bypass System Protections**.
-     4. Click **OK** next to each item, then **Turn On Full Disk Access**.
-     5. Enter your password and click **Modify Settings**.
+     Click **Allow…** next to each, then click **Allow** in the window that opens. If macOS asks whether Disbar can access data from other apps, click **Allow**. If you can't select a file, Full Disk Access works too: Disbar shows the steps.
 
-     **[Step-by-step guide, with what each screen says](docs/full-disk-access.md)**
-
-     macOS 27.3 can grant access to chosen folders instead, but that doesn't work for these two: Control Center's folder also needs macOS's "data from other apps" permission, and macOS won't add `~/Library/Preferences` to the list. Disbar notices as soon as you turn Full Disk Access on, so there's no need to quit and reopen it.
-
-   - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically.
+   - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically. Click **Open Settings…**, click **+** below the list, choose **Disbar** and click **Add**, then click **OK** next to each item and **Allow System & App Protection Override**.
    - **Choose what to hide:** the Live Activity for every app, or only for the apps you choose, plus the menu bar icon, and whether Disbar opens at login.
 3. **Check the status line** at the top of the window. It says what Disbar is hiding, or what needs attention, with one button to fix it.
    - **Live Activity:** **Hidden for All Apps**, **Hidden for Selected Apps**, or **Shown**.

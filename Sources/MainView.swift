@@ -36,7 +36,7 @@ struct MainView: View {
                 LabeledContent {
                     fileAccessDetail
                 } label: {
-                    FormRowLabel(title: "Full Disk Access") { IconTile("externaldrive.fill", color: .gray) }
+                    FormRowLabel(title: "Settings file access") { IconTile("doc.badge.gearshape.fill", color: .gray) }
                 }
                 LabeledContent {
                     StatusDetail.allowed(model.protectionOverrideAllowed)
@@ -84,22 +84,22 @@ struct MainView: View {
                 symbol: warning, color: .orange,
                 action: .init(title: "Check for Updates…") { UpdaterManager.shared.checkForUpdates() })
         }
-        let openSettings = StatusHeader.Action(title: "Open Settings…", prominent: true) {
-            SystemSettingsLinks.openFullDiskAccess()
+        let allowAccess = StatusHeader.Action(title: "Allow Access…", prominent: true) {
+            model.allowAccess()
         }
         switch model.access {
         case .none where wantsAnyHiding:
             return StatusHeader(title: "Disbar needs attention",
-                                message: "Full Disk Access was turned off, so the icon may come back.",
-                                symbol: warning, color: .orange, action: openSettings)
+                                message: "Disbar lost access to its settings files, so the icon may come back.",
+                                symbol: warning, color: .orange, action: allowAccess)
         case .partial where !model.preferencesAccess && model.mode.hides:
             return StatusHeader(title: "The Live Activity can't be hidden",
-                                message: "Turn on Full Disk Access so Disbar can save this setting.",
-                                symbol: warning, color: .orange, action: openSettings)
+                                message: "Allow access to the Live Activity settings so Disbar can save this.",
+                                symbol: warning, color: .orange, action: allowAccess)
         case .partial where !model.controlCenterAccess && !model.showsMenuBarIcon:
             return StatusHeader(title: "The menu bar icon can't be hidden",
-                                message: "Turn on Full Disk Access so Disbar can edit the menu bar.",
-                                symbol: warning, color: .orange, action: openSettings)
+                                message: "Allow access to the menu bar settings so Disbar can change it.",
+                                symbol: warning, color: .orange, action: allowAccess)
         default:
             break
         }
@@ -167,7 +167,7 @@ struct MainView: View {
     private var liveActivitySubtitle: String {
         // Same check main's settings window made: without the private API Disbar doesn't apply modes.
         if !ProtectionOverrideManager.isPrivateAPIAvailable { return "Not supported on this version of macOS." }
-        if !model.preferencesAccess { return "Needs Full Disk Access." }
+        if !model.preferencesAccess { return "Needs access to its settings file." }
         switch model.mode {
         case .allApps:
             let count = model.listedClients.count
@@ -192,7 +192,7 @@ struct MainView: View {
             let version = ProcessInfo.processInfo.operatingSystemVersion
             return "Disbar can't hide it on macOS \(version.majorVersion).\(version.minorVersion) yet."
         }
-        if !model.controlCenterAccess { return "Needs Full Disk Access." }
+        if !model.controlCenterAccess { return "Needs access to its settings file." }
         return model.showsMenuBarIcon
             ? "Shown. Turn off to hide it."
             : "Hidden. macOS shows it when the Live Activity is hidden."

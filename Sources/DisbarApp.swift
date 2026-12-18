@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installTerminationSignalHandler()
         LoginItemManager.migrateLegacyLaunchAgent()
         _ = UpdaterManager.shared
+        FileAccess.restoreBookmarks()
 
         MenuBarHidingManager.shared.startIfActive(forceReapply: forceReapply)
 
@@ -45,11 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         terminationSource = source
     }
 
-    /// Full Disk Access was just turned on: stop the relaunch helper, close the guide, and bring the
+    /// Access was just granted: stop the relaunch helper and bring the
     /// window back in front of System Settings.
     private func accessGranted() {
         AccessRelauncher.disarm()
-        FullDiskAccessGuidePanel.close()
         if settingsWindow?.isVisible == true { showSettingsWindow() }
     }
 

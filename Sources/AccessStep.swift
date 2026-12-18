@@ -1,29 +1,35 @@
 import SwiftUI
 
-/// Setup step 2: file access (required) and Protection Override (optional), with live status.
+/// Setup step 2: access to two settings files (required, chosen in Open panels) and Protection Override (optional), with live status.
 struct AccessStep: View {
     @Bindable var model: AppModel
     var permissionsOnly = false
     let onBack: () -> Void
     let onContinue: () -> Void
-    @State private var showsFolders = false
+    @State private var showsFullDiskAccess = false
 
     var body: some View {
         VStack(spacing: 0) {
             SetupHeader(title: "Allow Access",
-                        subtitle: "Disbar hides the Live Activity and menu bar icon by changing two protected macOS settings. Add Disbar to Full Disk Access so it can.")
+                        subtitle: "Disbar hides the Live Activity and menu bar icon by changing two macOS settings files. Click Allow… next to each, then click Allow in the window that opens. Disbar picks the right file for you.")
                 .padding(.horizontal, 24)
             Form {
                 Section {
                     LabeledContent {
-                        accessControl
+                        control(granted: model.controlCenterAccess, location: .controlCenter)
                     } label: {
-                        FormRowLabel(title: "Full Disk Access", subtitle: "Required to change protected macOS settings.") {
-                            IconTile("externaldrive.fill", color: .gray)
+                        FormRowLabel(title: "Menu bar settings",
+                                     subtitle: "Control Center’s “Preferences” folder, which lists the menu bar icons. Disbar marks the icon as hidden there.") {
+                            IconTile(.menuBarGlyph, color: .indigo)
                         }
                     }
-                    if model.access != .full {
-                        FullDiskAccessSteps()
+                    LabeledContent {
+                        control(granted: model.preferencesAccess, location: .universalAccess)
+                    } label: {
+                        FormRowLabel(title: "Live Activity settings",
+                                     subtitle: "com.apple.universalaccess.plist, macOS’s list of apps with a hidden Live Activity. Disbar adds apps to it.") {
+                            IconTile("eye.slash.fill", color: .blue)
+                        }
                     }
                     LabeledContent {
                         if model.protectionOverrideAllowed {
@@ -34,27 +40,42 @@ struct AccessStep: View {
                     } label: {
                         FormRowLabel(title: "System & App Protection Override",
                                      subtitle: "Optional. Lets Disbar check that the icon is gone.") {
-                            IconTile("hand.raised.fill", color: .blue)
+                            IconTile("hand.raised.fill", color: .gray)
                         }
                     }
+                    if !model.protectionOverrideAllowed {
+                        NumberedSteps([
+                            "Click **Open Settings…**",
+                            "Click **+** below the list, choose **Disbar**, then click **Add**.",
+                            "Click **OK** next to each item, then **Allow System & App Protection Override**.",
+                            "Enter your password if asked.",
+                        ])
+                    }
                 } footer: {
-                    DisclosureGroup(isExpanded: $showsFolders) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            setting("Control Center's menu bar list", does: "Hides the menu bar icon.",
-                                    path: FileAccess.controlCenterFolder)
-                            setting("Accessibility settings", does: "Hides the Live Activity.",
-                                    path: FileAccess.preferencesFolder + "/com.apple.universalaccess.plist")
-                            Text("These belong to macOS, so it protects them. Full Disk Access is the only permission that lets another app change them; allowing just these folders isn't enough. Disbar uses it for nothing else, and nothing leaves your Mac.")
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Disbar changes nothing else in these files or anywhere else, and nothing leaves your Mac. You can remove access in System Settings › Privacy & Security.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if model.access != .full {
+                            DisclosureGroup(isExpanded: $showsFullDiskAccess) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    NumberedSteps([
+                                        "Click **Open Full Disk Access Settings…** below, then **Full Disk Access**.",
+                                        "Click **+**, choose **Disbar**, then click **Add**.",
+                                        "Click **Bypass System Protections**, then **OK** next to each item and **Turn On Full Disk Access**.",
+                                        "Enter your password and click **Modify Settings**.",
+                                    ])
+                                    Button("Open Full Disk Access Settings…") { SystemSettingsLinks.openFullDiskAccess() }
+                                }
+                                .padding(.top, 2)
+                            } label: {
+                                // On macOS only the triangle toggles a DisclosureGroup; make the label toggle it too.
+                                Button("Can’t select a file? Use Full Disk Access instead") {
+                                    withAnimation { showsFullDiskAccess.toggle() }
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .padding(.top, 2)
-                    } label: {
-                        // On macOS only the triangle toggles a DisclosureGroup; make the label toggle it too.
-                        Button("Why Full Disk Access?") {
-                            withAnimation { showsFolders.toggle() }
-                        }
-                        .buttonStyle(.plain)
                     }
                     .font(.subheadline)
                 }
@@ -76,30 +97,33 @@ struct AccessStep: View {
     }
 
     @ViewBuilder
-    private var accessControl: some View {
-        switch model.access {
-        case .full: StatusDetail.allowed(true)
-        case .partial:
-            VStack(alignment: .trailing, spacing: 4) {
-                StatusDetail.allowed(false, otherwise: "Incomplete")
-                Button("Open Settings…") { SystemSettingsLinks.openFullDiskAccess() }
-            }
-        case .none: Button("Open Settings…") { SystemSettingsLinks.openFullDiskAccess() }
+    private func control(granted: Bool, location: FileAccess.Location) -> some View {
+        if granted {
+            StatusDetail.allowed(true)
+        } else {
+            Button("Allow…") { model.allowAccess([location]) }
         }
     }
+}
 
-    private func setting(_ name: String, does: String, path: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(name)
-                    .foregroundStyle(.primary)
-                Text(does)
-                    .foregroundStyle(.secondary)
+/// Short numbered instructions shown under a row, in the subheadline style of the Form.
+struct NumberedSteps: View {
+    let steps: [String]
+    init(_ steps: [String]) { self.steps = steps }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(index + 1).")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Text(LocalizedStringKey(step))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Text(path)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
         }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
