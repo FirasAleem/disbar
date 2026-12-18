@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.post(name: .disbarWindowWillClose, object: nil)
         if !MenuBarHidingManager.shared.isActive {
             // A Live Activity change may still be saving; quit once it's written.
             ProtectionOverrideManager.afterPendingWrites { NSApp.terminate(nil) }
@@ -147,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 extension Notification.Name {
     static let disbarShowPermissions = Notification.Name("DisbarShowPermissions")
+    static let disbarWindowWillClose = Notification.Name("DisbarWindowWillClose")
     static let disbarShowSettings = Notification.Name("DisbarShowSettings")
 }
 

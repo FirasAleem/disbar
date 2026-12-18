@@ -177,7 +177,8 @@ extension ControlCenterMenuBarHider {
         await withCheckedContinuation { c in M.setModeInBackground(.shown) { _ in c.resume() } }
         M.applyInBackground()
         await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
-        precondition(M.persistedHiddenClients() == [])
+        // Shown undoes only Disbar's hides: "original" was hidden before Disbar, so it stays hidden.
+        precondition(M.persistedHiddenClients() == ["original"])
         // Hide again: clients hidden before Show was turned on come back, not just active ones.
         await withCheckedContinuation { c in M.setModeInBackground(.allApps) { _ in c.resume() } }
         precondition(Set(M.persistedHiddenClients() ?? []) == Set(["original", "active"] + me))

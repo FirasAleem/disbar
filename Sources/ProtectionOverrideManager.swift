@@ -269,7 +269,7 @@ enum ProtectionOverrideManager {
     }
 
     /// Saves the mode and applies it, then calls `completion` on main with the refreshed client list.
-    /// All Apps hides everything and Shown shows everything; Selected Apps starts from what's hidden now.
+    /// All Apps hides everything; Shown undoes Disbar's own hides; Selected Apps starts from what's hidden now.
     static func setModeInBackground(_ newMode: LiveActivityMode, completion: @escaping @MainActor @Sendable ([DetectedClient]) -> Void) {
         // Saved right away, so a window closing straight after sees the new mode. Without access the
         // change is applied later, by applyInBackground, once access is back.
@@ -283,7 +283,7 @@ enum ProtectionOverrideManager {
                 if isPrivateAPIAvailable {
                     switch newMode {
                     case .allApps: setAllDetected(true, includingSelf: true)
-                    case .shown: setAllDetected(false, includingSelf: false)
+                    case .shown: showHiddenByDisbar()
                     case .selectedApps: rememberKnown(detectedClients().map(\.id))
                     }
                 }
@@ -389,6 +389,15 @@ enum ProtectionOverrideManager {
               originals.allSatisfy({ saved.contains($0.key) == $0.value }) else { return false }
         defaults.removeObject(forKey: originalsKey)
         return true
+    }
+
+    /// Shown: shows the apps Disbar hid. Apps that were hidden before Disbar stay hidden, since
+    /// in this mode Disbar leaves the Live Activity alone.
+    private static func showHiddenByDisbar() {
+        rememberKnown(detectedClients().map(\.id))
+        let originals = UserDefaults.standard.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
+        guard let saved = persistedHiddenClients() else { return }
+        setClients(saved.filter { originals[$0] == false }, hidden: false)
     }
 
     private static func setAllDetected(_ hidden: Bool, includingSelf: Bool) {

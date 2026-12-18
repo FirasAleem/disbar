@@ -7,7 +7,12 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class AppModel {
-    private(set) var clients: [DetectedClient] = []
+    private(set) var clients: [DetectedClient] = [] {
+        didSet { extendListOrder() }
+    }
+    /// The Selected Apps order, kept while the window is open so rows don't move under the pointer
+    /// as apps use Protection Override. Apps that show up meanwhile go last.
+    @ObservationIgnored private var listOrder: [String: Int] = [:]
     private(set) var mode = ProtectionOverrideManager.mode
     private(set) var showsMenuBarIcon = !MenuBarHidingManager.shared.hidesMenuBarIcon
     private(set) var openAtLogin = LoginItemManager.isEnabled
@@ -41,12 +46,25 @@ final class AppModel {
     var hasAnyAccess: Bool { access != .none }
 
     /// Apps in the Selected Apps list: everything that uses Protection Override, except Disbar and
-    /// apps removed with the minus button, most recently used first.
+    /// apps removed with the minus button, most recently used first as of when the window opened.
     var listedClients: [DetectedClient] {
         let me = Bundle.main.bundleIdentifier
         return clients
             .filter { $0.id != me && !removedClients.contains($0.id) }
+            .sorted { (listOrder[$0.id] ?? .max) < (listOrder[$1.id] ?? .max) }
+    }
+
+    private func extendListOrder() {
+        let newClients = clients
+            .filter { listOrder[$0.id] == nil }
             .sorted { ($0.lastUsed ?? .distantPast, $1.displayName) > ($1.lastUsed ?? .distantPast, $0.displayName) }
+        for client in newClients { listOrder[client.id] = listOrder.count }
+    }
+
+    /// Called when the window closes, so the next time it opens the list is sorted by recent use again.
+    func resetListOrder() {
+        listOrder = [:]
+        extendListOrder()
     }
 
     var hiddenCount: Int { listedClients.filter(\.isLiveActivityHidden).count }
