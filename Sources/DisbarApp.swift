@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         LoginItemManager.migrateLegacyLaunchAgent()
         _ = UpdaterManager.shared
 
-        MenuBarHidingManager.shared.startIfEnabled(forceReapply: forceReapply)
+        MenuBarHidingManager.shared.startIfActive(forceReapply: forceReapply)
 
         if !isBackgroundLaunch {
             showSettingsWindow()
@@ -72,8 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !MenuBarHidingManager.shared.isEnabled {
-            NSApp.terminate(nil)
+        if !MenuBarHidingManager.shared.isActive {
+            // A Live Activity change may still be saving; quit once it's written.
+            ProtectionOverrideManager.afterPendingWrites { NSApp.terminate(nil) }
             return
         }
         // Back to invisible: no Dock icon, no menu bar.

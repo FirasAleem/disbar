@@ -28,6 +28,10 @@ final class ControlCenterMenuBarHider {
     private var pendingEventWork: [DispatchWorkItem] = []
 
     private(set) var statusError: String?
+    /// macOS stores the menu bar list in a format Disbar doesn't understand (a newer macOS, #12).
+    private(set) var isUnsupported = false
+    /// False while the menu bar icon is shown: the watchers then only keep Live Activities hidden.
+    var hidesIcon = true
     private(set) var isApplied: Bool = false
     private(set) var iconCurrentlyVisible: Bool = false
 
@@ -97,7 +101,7 @@ final class ControlCenterMenuBarHider {
         session += 1
         guard isRunning else { return }
         isRunning = false
-        wakeWindowEnds = .distantPast
+        iconExpectedUntil = .distantPast
         pendingEventWork.forEach { $0.cancel() }
         verifyTimer?.invalidate()
         verifyTimer = nil
@@ -108,13 +112,18 @@ final class ControlCenterMenuBarHider {
         removeObservers()
     }
 
-    func disableAndRestore() {
-        restorePreferences { [weak self] ok in
+    /// The menu bar icon switch was turned on: put macOS's settings back, restarting MenuBarAgent only
+    /// if the icon doesn't come back by itself.
+    func disableAndRestore(then completion: @escaping @MainActor () -> Void = {}) {
+        restorePreferences(restartMenuBar: false) { [weak self] ok in
             if !ok { self?.statusError = "Could not restore menu bar settings. Check Full Disk Access." }
+            completion()
         }
     }
 
-    func restorePreferences(completion: @escaping @MainActor (Bool) -> Void) {
+    /// `restartMenuBar`: always restart MenuBarAgent after a change (uninstall, where reliability
+    /// matters most), or only when the icon doesn't reappear on its own.
+    func restorePreferences(restartMenuBar: Bool = true, completion: @escaping @MainActor (Bool) -> Void) {
         stopWatchers()
         isApplied = false
         iconCurrentlyVisible = false
@@ -126,9 +135,40 @@ final class ControlCenterMenuBarHider {
             let changed = UserDefaults.standard.object(forKey: Self.visibleBackup) != nil ||
                 UserDefaults.standard.object(forKey: Self.trackedBackup) != nil
             let ok = Self.restoreMenu(domain: domain, target: target, key: key)
-            if ok && changed { Self.runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"]) }
+            if ok && changed && (restartMenuBar || !Self.iconReturnsWithoutRestart()) {
+                Self.runProcess("/usr/bin/killall", arguments: ["MenuBarAgent"])
+            }
             DispatchQueue.main.async { completion(ok) }
         }
+    }
+
+    /// After the settings are restored, waits for MenuBarAgent and AXVisualSupportAgent to notice and
+    /// show the icon again. True when that's confirmed, so no restart is needed.
+    private nonisolated static func iconReturnsWithoutRestart() -> Bool {
+        // Without Protection Override, Disbar can't see the menu bar, so restart to be sure.
+        guard AXIsProcessTrusted() else {
+            log.notice("Menu bar icon restored; can't check it without Protection Override, restarting MenuBarAgent")
+            return false
+        }
+        let inUse = ProtectionOverrideManager.detectedClients().contains { client in
+            client.isLiveActivityHidden && client.lastUsed.map { Date().timeIntervalSince($0) < 90 } == true
+        }
+        guard inUse else {
+            // macOS shows the icon only while an app uses Protection Override with its Live Activity
+            // hidden, so there's nothing to check now. Restart so it's sure to appear next time.
+            log.notice("Menu bar icon restored; nothing to check it against now, restarting MenuBarAgent")
+            return false
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            if case .visible = iconState() {
+                log.notice("Menu bar icon restored and shown again without restarting MenuBarAgent")
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        log.notice("Menu bar icon restored but didn't reappear within 3 s, restarting MenuBarAgent")
+        return false
     }
 
     /// Live check (needs Protection Override/Accessibility): is the Protection Override icon on screen right now?
@@ -141,14 +181,14 @@ final class ControlCenterMenuBarHider {
     /// shortly after (macOS registers the new client in DisplayInUseState a moment later).
     private func handleLogEvent() {
         guard isRunning else { return }
-        if Date() < wakeWindowEnds {
+        if Date() < iconExpectedUntil {
             ensureHidden()
         }
         // A new event restarts the schedule, so a burst of events runs it once.
         pendingEventWork.forEach { $0.cancel() }
         pendingEventWork = [
             (0.25, DispatchWorkItem { [weak self] in self?.ensureHidden(forceRestart: false) }),
-            (1.25, DispatchWorkItem { ProtectionOverrideManager.hideAllInBackground() }),
+            (1.25, DispatchWorkItem { ProtectionOverrideManager.applyInBackground() }),
             (2.75, DispatchWorkItem { [weak self] in self?.ensureHidden(forceRestart: false) }),
         ].map { delay, work in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -156,10 +196,17 @@ final class ControlCenterMenuBarHider {
         }
     }
 
+    /// macOS is about to show the icon (the Mac woke, or the user just hid a Live Activity): remove it
+    /// as soon as MenuBarAgent registers it instead of waiting for it to stay on screen for 3 s.
+    func expectIcon() {
+        iconExpectedUntil = Date().addingTimeInterval(15)
+    }
+
     func ensureHidden(forceRestart: Bool = false) {
         guard isRunning || forceRestart else { return }
 
-        ProtectionOverrideManager.hideAllInBackground()
+        ProtectionOverrideManager.applyInBackground()
+        guard hidesIcon else { return }
 
         guard hasFullDiskAccess else {
             isApplied = false
@@ -227,15 +274,17 @@ final class ControlCenterMenuBarHider {
                 case .alreadyApplied, .applied:
                     self.isApplied = true
                     self.statusError = nil
+                    self.isUnsupported = false
                     // With AX access, try a live flip even when the preference needed repair.
                     if canRestart && (requested || (!trusted && result.changed)) {
                         self.requestRestart(manual: forceRestart)
                     } else if !forceRestart {
                         self.removeIconIfVisible(manual: false)
                     }
-                case .failed(let message):
+                case .failed(let message), .unsupported(let message):
                     self.isApplied = false
                     self.statusError = message
+                    if case .unsupported = result { self.isUnsupported = true }
                 }
             }
         }
@@ -327,7 +376,9 @@ final class ControlCenterMenuBarHider {
     }
 
     private var didStartOnce = false
-    private var wakeWindowEnds: Date = .distantPast
+    /// Until then the icon is known to be on its way (after wake, or right after the user hid a Live
+    /// Activity), so the first removal skips the settle delay.
+    private var iconExpectedUntil: Date = .distantPast
     private var launchWindowEnds: Date = .distantPast
 
     /// The icon must stay on screen this long before an automatic attempt, so we don't race
@@ -397,7 +448,7 @@ final class ControlCenterMenuBarHider {
 
     /// Flip the live allowlist only after repeated AX hits on the target icon.
     private func removeIconIfVisible(manual: Bool) {
-        guard isRunning || manual else { return }
+        guard isRunning || manual, hidesIcon else { return }
         guard AXIsProcessTrusted() else { return }
         guard !isFlipping else { return }
         if manual {
@@ -420,11 +471,11 @@ final class ControlCenterMenuBarHider {
         let target = targetBundleID
         let inLaunchWindow = Date() < launchWindowEnds
         let firstLoginFlip = !manual && inLaunchWindow && lastFlipAttempt == .distantPast
-        let waking = !manual && Date() < wakeWindowEnds
-        // After wake the item can appear seconds after the notification. Keep watching
-        // for it, but shorten the first flip only. Failed attempts retain normal pacing.
+        let waking = !manual && Date() < iconExpectedUntil
+        // After wake, or after the user hides a Live Activity, the item can appear seconds later.
+        // Keep watching for it, but shorten the first flip only. Failed attempts retain normal pacing.
         let signals = waking && consecutiveFlipFailures == 0 ? logWatcher?.signals : nil
-        let wake = wakeWindowEnds.addingTimeInterval(-15)
+        let wake = iconExpectedUntil.addingTimeInterval(-15)
         let normalSettle = inLaunchWindow ? loginSettleDelay : iconSettleDelay
         let settle = manual ? 0 : (waking ? 0.3 : normalSettle)
 
@@ -626,7 +677,7 @@ final class ControlCenterMenuBarHider {
             nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.isRunning else { return }
-                    self.wakeWindowEnds = Date().addingTimeInterval(15)
+                    self.expectIcon()
                     self.ensureHidden()
                     let currentSession = self.session
                     try? await Task.sleep(for: .seconds(5))
@@ -642,7 +693,7 @@ final class ControlCenterMenuBarHider {
                 let bid = app?.bundleIdentifier ?? ""
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    ProtectionOverrideManager.hideAllInBackground()
+                    ProtectionOverrideManager.applyInBackground()
                     if bid == "com.apple.MenuBarAgent" || bid == self.targetBundleID {
                         try? await Task.sleep(for: .seconds(1))
                         self.ensureHidden(forceRestart: false)
@@ -670,6 +721,8 @@ final class ControlCenterMenuBarHider {
             return false
         }
         case failed(String)
+        /// The list is in a format Disbar doesn't recognise, as after a macOS update.
+        case unsupported(String)
     }
 
     private nonisolated static func applyIfNeeded(
@@ -708,17 +761,17 @@ final class ControlCenterMenuBarHider {
 
         guard let outerObj = try? PropertyListSerialization.propertyList(from: outerData, options: [], format: nil),
               let outerDict = outerObj as? [String: Any] else {
-            return .failed("Could not parse group.com.apple.controlcenter plist.")
+            return .unsupported("Could not parse group.com.apple.controlcenter plist.")
         }
 
         var trackedArray: [Any] = []
         if let raw = outerDict["trackedApplications"] {
-            guard let trackedData = raw as? Data else { return .failed("Invalid trackedApplications data.") }
+            guard let trackedData = raw as? Data else { return .unsupported("Invalid trackedApplications data.") }
             if let innerObj = try? PropertyListSerialization.propertyList(from: trackedData, options: [], format: nil),
                let arr = innerObj as? [Any], arr.count.isMultiple(of: 2) {
                 trackedArray = arr
             } else {
-                return .failed("Could not parse trackedApplications binary plist.")
+                return .unsupported("Could not parse trackedApplications binary plist.")
             }
         }
 

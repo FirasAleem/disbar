@@ -153,19 +153,44 @@ extension ControlCenterMenuBarHider {
         suite.set(["original"], forKey: "APIUsageLiveActivityHiddenClients")
         suite.synchronize()
         precondition(M.persistedHiddenClients() == ["original"])
-        M.hideAllInBackground()
+        let me = Bundle.main.bundleIdentifier.map { [$0] } ?? []
+        M.applyInBackground()
         _ = await withCheckedContinuation { c in M.loadDetectedClients { c.resume(returning: $0) } }
-        precondition(M.persistedHiddenClients() == ["original", "active"])
-        await withCheckedContinuation { c in M.setAllDetectedInBackground(false) { _ in c.resume() } }
-        M.hideAllInBackground()
+        precondition(M.persistedHiddenClients() == ["original", "active"] + me)
+        await withCheckedContinuation { c in M.setModeInBackground(.shown) { _ in c.resume() } }
+        M.applyInBackground()
         await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
         precondition(M.persistedHiddenClients() == [])
         // Hide again: clients hidden before Show was turned on come back, not just active ones.
-        await withCheckedContinuation { c in M.setAllDetectedInBackground(true) { _ in c.resume() } }
-        precondition(Set(M.persistedHiddenClients() ?? []) == ["original", "active"])
+        await withCheckedContinuation { c in M.setModeInBackground(.allApps) { _ in c.resume() } }
+        precondition(Set(M.persistedHiddenClients() ?? []) == Set(["original", "active"] + me))
+        print("PASS: automatic checks respect Show and All Apps hides every app again")
+
+        // Selected Apps: per-app changes stick, and a new app follows "New apps".
+        func addClient(_ id: String) {
+            let clients = ["active", id].map { ["client": ["identityKey": "bundle:\($0)"]] }
+            suite.set(try! PropertyListSerialization.data(fromPropertyList: ["clients": clients], format: .binary, options: 0),
+                      forKey: "DisplayInUseState")
+            suite.synchronize()
+        }
+        await withCheckedContinuation { c in M.setModeInBackground(.selectedApps) { _ in c.resume() } }
+        await withCheckedContinuation { c in M.setHiddenInBackground(false, forClients: ["active"]) { _ in c.resume() } }
+        addClient("newcomer")
+        M.applyInBackground()
+        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("active") == false)
+        precondition(M.persistedHiddenClients()?.contains("newcomer") == false)
+        defaults.set(true, forKey: M.hideNewAppsKey)
+        addClient("second")
+        M.applyInBackground()
+        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("second") == true)
+        precondition(M.persistedHiddenClients()?.contains("active") == false)
+        print("PASS: Selected Apps keeps per-app choices and hides new apps only when asked")
+
         let ok = await M.restore()
         precondition(ok && M.persistedHiddenClients() == ["original"])
-        print("PASS: automatic checks respect Show and uninstall restores original opt-outs")
+        print("PASS: uninstall restores original opt-outs")
     }
 }
 #endif
