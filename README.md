@@ -31,13 +31,22 @@
 
 1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
 2. **Open Disbar** and follow the setup assistant:
-   - **Allow access (required):** Disbar edits two of macOS's own settings files. No Full Disk Access needed:
-     - **Menu bar settings:** Control Center's `Preferences` folder (in `~/Library/Group Containers/group.com.apple.controlcenter`), which lists the menu bar icons. Disbar marks the Protection Override icon as hidden there.
+   - **Allow access (required):** Disbar changes two of macOS's own settings files, and asks for access to just those two. It doesn't need Full Disk Access.
+     - **Menu bar settings:** Control Center's `Preferences` folder (`~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences`), which lists the menu bar icons. Disbar marks the Protection Override icon as hidden there.
      - **Live Activity settings:** `~/Library/Preferences/com.apple.universalaccess.plist`, macOS's list of apps with a hidden Live Activity. Disbar adds apps to it.
 
-     Click **Allow…** next to each, then click **Allow** in the window that opens. If macOS asks whether Disbar can access data from other apps, click **Allow**. If you can't select a file, Full Disk Access works too: Disbar shows the steps.
+     To allow them:
+     1. Click **Allow…** next to **Menu bar settings**. If macOS asks whether Disbar can access data from other apps, click **Allow**.
+     2. In the window that opens, click **Allow**. It's already open on the right folder.
+     3. Click **Allow…** next to **Live Activity settings**, select `com.apple.universalaccess.plist` (the only file you can select), then click **Allow**.
 
-   - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically. Click **Open Settings…**, click **+** below the list, choose **Disbar** and click **Add**, then click **OK** next to each item and **Allow System & App Protection Override**.
+     Disbar changes nothing else, and nothing leaves your Mac. If you can't select a file, open **Can't select a file? Use Full Disk Access instead** in Disbar for the steps.
+
+   - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically.
+     1. Click **Open Settings…**
+     2. Click **+** below the list, choose **Disbar**, then click **Add**.
+     3. Click **OK** next to each item, then **Allow System & App Protection Override**.
+     4. Enter your password if asked.
    - **Choose what to hide:** the Live Activity for every app, or only for the apps you choose, plus the menu bar icon, and whether Disbar opens at login.
 3. **Check the status line** at the top of the window. It says what Disbar is hiding, or what needs attention, with one button to fix it.
    - **Live Activity:** **Hidden for All Apps**, **Hidden for Selected Apps**, or **Shown**.
@@ -48,7 +57,7 @@
 
 ### Uninstalling
 
-Open Disbar and choose **Disbar › Uninstall Disbar…**. Disbar restores the menu bar and Live Activity settings it saved before changing them, removes itself from Login Items, and moves itself to the Trash.
+Open Disbar and choose **Disbar › Uninstall Disbar…**. Disbar restores the menu bar and Live Activity settings it saved before changing them, removes itself from Login Items, and moves itself to the Trash. Afterwards you can remove its access in **System Settings › Privacy & Security**.
 
 ## Why?
 
@@ -60,6 +69,7 @@ Older versions did not save original settings. Disbar leaves settings without a 
 
 - **Hide Live Activity:** calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` for each app macOS lists as a Protection Override client: every app, or only the ones you choose. **Shown** leaves Live Activities alone. While either the Live Activity or the menu bar icon is hidden, Disbar follows the public unified log (`MenuBarAgent` Live Activity events) to catch new apps within a second or two, with a 15-second check as a backup.
 - **Hide Fallback Menu Bar Icon:** uses `CFPreferences` to turn off `AXVisualSupportAgent`’s status item in both user-wide and Mac-specific preferences. In Control Center’s `trackedApplications` list, Disbar changes only `isAllowed` for an existing entry, preserving its other settings. If the icon still shows, Disbar briefly marks it as allowed and then not allowed again while `MenuBarAgent` is running. `MenuBarAgent` treats that change as the user removing the icon, so no ⌘-drag is needed. When you hide a Live Activity yourself, or after the Mac wakes, Disbar removes the icon as soon as it appears.
+- **Access to just two settings files:** both are protected by macOS. Choosing each one in an Open panel inside Disbar gives Disbar access to only that file or folder, and Control Center's folder also gets macOS's "data from other apps" permission. macOS remembers both, and Disbar also keeps a security-scoped bookmark for each. The folder chooser under System Settings › Full Disk Access is a different route that refuses these locations, so earlier versions required Full Disk Access ([#11](https://github.com/stuible/disbar/issues/11)). AXVisualSupportAgent's Mac-specific preferences need no permission.
 - **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
 
@@ -106,6 +116,8 @@ open /Applications/Disbar.app
 2. `Apple Development:` keeps **System & App Protection Override** permission intact across local rebuilds.
 3. Ad-hoc (`-`): fallback if no certificate is installed (macOS will require re-granting permission after each rebuild).
 
+macOS ties Disbar's file access and Protection Override permission to its signing identity and bundle ID. To test setup from scratch without touching an installed copy's permissions, copy the build to a path containing `/build/` (Disbar offers to move itself to Applications from anywhere else), give it a different `CFBundleIdentifier`, and re-sign it ad hoc. Ad-hoc copies hide and show the menu bar icon more slowly than a signed build in /Applications, so check speed with a signed build.
+
 ### Publishing a Release
 
 `scripts/release.sh` builds the app, notarizes it, creates the DMG and zip, publishes the GitHub release, updates the Sparkle `appcast.xml`, and bumps the cask in [`stuible/homebrew-tap`](https://github.com/stuible/homebrew-tap). It uses the version in `Info.plist` and optional notes from `scripts/notes/<version>.md`. It needs a `notarytool` keychain profile (default `disbar-notary`) and Sparkle's EdDSA key in the keychain (`generate_keys --account disbar`).
@@ -125,6 +137,7 @@ spctl --assess --type execute --verbose=4 build/Disbar.app
 ## Credits
 
 - **Hiding the menu bar icon:** the `NSStatusItem VisibleCC Item-0` setting was found by [u/JBMLHHT](https://www.reddit.com/user/JBMLHHT/) in [this r/MacOSBeta thread](https://www.reddit.com/r/MacOSBeta/comments/1yalagn/), with an updated command [shared by @itspdfu](https://x.com/itspdfu/status/2127992406125498643). The Control Center `trackedApplications` allowlist script comes from the [r/MacOSBeta](https://www.reddit.com/r/MacOSBeta/) macOS 27.3 RC thread.
+- **Access without Full Disk Access:** [NoLive (`syscl/NoLive`)](https://github.com/syscl/NoLive) by [@syscl](https://github.com/syscl) showed that per-file grants work. [@Ein-Tim](https://github.com/Ein-Tim) pointed us to it, and [@adinklotz](https://github.com/adinklotz) asked for narrower permissions in [#11](https://github.com/stuible/disbar/issues/11).
 - **Spotting new Live Activities:** the unified-log approach is inspired by [Dimble (`fif7y/dimble`)](https://github.com/fif7y/dimble).
 - **Auto-updates:** [Sparkle](https://sparkle-project.org).
 
