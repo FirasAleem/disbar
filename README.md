@@ -1,6 +1,5 @@
 <h1 align="center">
-  <img src="Assets/icon.png" alt="" width="40" height="40" align="middle">
-  Disbar
+  <img src="Assets/readme-header.svg" alt="Disbar" width="188" height="64">
 </h1>
 
 <p align="center">
@@ -11,7 +10,7 @@
 <p align="center">
   <strong><a href="https://github.com/stuible/disbar/releases/latest">Download Disbar</a></strong>
   &nbsp;·&nbsp; <a href="#install-with-homebrew">Install with Homebrew</a>
-  &nbsp;·&nbsp; macOS 27.3+ on Apple Silicon
+  &nbsp;·&nbsp; macOS 27.3
 </p>
 
 <p align="center">
