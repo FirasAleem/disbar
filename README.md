@@ -6,6 +6,13 @@
 
 A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protection Override** Live Activity and fallback menu bar icon, without disabling SIP or leaving an icon in your Dock or menu bar.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/main-dark.png">
+    <img src="Assets/screenshots/main-light.png" alt="Disbar's window: Disbar is on, hiding the Live Activity and its menu bar icon. The Live Activity is set to Hidden for All Apps and the menu bar icon is off." width="500">
+  </picture>
+</p>
+
 
 ## Download & Install
 
@@ -14,20 +21,23 @@ A tiny, native macOS 27.3+ utility to hide the persistent **System & App Protect
 Prefer Homebrew? See [Install with Homebrew](#install-with-homebrew).
 
 1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
-2. **Open Disbar** and follow the three-step setup:
+2. **Open Disbar** and follow the setup assistant:
    - **Full Disk Access (required):** Disbar edits two of macOS's own settings files, in two protected folders:
      - `~/Library/Group Containers/group.com.apple.controlcenter`: Control Center's "Allow in the Menu Bar" list, where Disbar marks the Protection Override icon as not allowed.
      - `~/Library/Preferences`: the `com.apple.universalaccess` list of apps whose Live Activity is hidden.
 
-     macOS 27.3 can grant access to chosen folders instead, but that doesn't work for these two: Control Center's folder also needs macOS's "data from other apps" permission, and macOS won't add `~/Library/Preferences` to the list. As soon as you turn Full Disk Access on, Disbar turns everything on by itself. No restart is needed.
+     macOS 27.3 can grant access to chosen folders instead, but that doesn't work for these two: Control Center's folder also needs macOS's "data from other apps" permission, and macOS won't add `~/Library/Preferences` to the list. Disbar notices as soon as you turn Full Disk Access on, so there's no need to quit and reopen it.
    - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically.
-   - **Choose what to hide:** the Live Activity for every app, or only for the apps you choose, plus the menu bar icon.
-3. **Check the status line** at the top of the window. It says what Disbar is hiding, or what needs attention, with one button to fix it. The Live Activity can be **Hidden for All Apps**, **Hidden for Selected Apps** (switch apps on or off in the list), or **Shown**.
-4. **Updates** are checked automatically (v1.3.0 and later). Use **Check for Updates…** to check now.
-5. **Close the window:** Disbar keeps running invisibly, with no Dock or menu bar icon. Reopen it from Applications anytime to change settings.
+   - **Choose what to hide:** the Live Activity for every app, or only for the apps you choose, plus the menu bar icon, and whether Disbar opens at login.
+3. **Check the status line** at the top of the window. It says what Disbar is hiding, or what needs attention, with one button to fix it.
+   - **Live Activity:** **Hidden for All Apps**, **Hidden for Selected Apps**, or **Shown**.
+   - **Hidden for Selected Apps** adds a list of every app that uses Protection Override, most recently used first, each with its own switch. **New apps** decides whether apps Disbar hasn't seen yet are hidden too. **+** adds an app yourself, and **−** removes the selected one from the list and shows its Live Activity again.
+   - **Menu bar icon:** on means the icon is shown, as in System Settings › Menu Bar. macOS shows it whenever a Live Activity is hidden, so leave it off to hide both.
+4. **Updates** are checked automatically (v1.3.0 and later). Choose **Disbar › Check for Updates…** to check now.
+5. **Close the window:** Disbar keeps running invisibly, with no Dock or menu bar icon, as long as it has something to hide. Reopen it from Applications anytime to change settings. **Disbar › Permissions…** reopens the access step.
 
 ### Uninstalling
-Open Disbar and click **Uninstall…**. Disbar restores the menu bar and Live Activity settings it saved before changing them, removes itself from Login Items, and moves itself to the Trash.
+Open Disbar and choose **Disbar › Uninstall Disbar…**. Disbar restores the menu bar and Live Activity settings it saved before changing them, removes itself from Login Items, and moves itself to the Trash.
 
 ---
 
@@ -38,8 +48,8 @@ In macOS 27.3, apps granted **System & App Protection Override** (formerly *Acce
 Older versions did not save original settings. Disbar leaves settings without a saved original alone.
 
 ### How Disbar Works
-- **Hide Live Activity:** calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` for every app macOS lists as a Protection Override client. Turning this option off keeps Live Activities visible across checks and launches. When enabled with menu bar hiding, Disbar follows the public unified log (`MenuBarAgent` Live Activity events) to catch new apps within a second or two, with a 15-second check as a backup.
-- **Hide Fallback Menu Bar Icon:** sets `NSStatusItem VisibleCC Item-0 = false` for `AXVisualSupportAgent` and adds it to Control Center's `trackedApplications` list (System Settings → Menu Bar → Allow in the Menu Bar) as not allowed. If the icon still shows, Disbar briefly marks it as allowed and then not allowed again while `MenuBarAgent` is running. `MenuBarAgent` treats that change as the user removing the icon, so no ⌘-drag is needed.
+- **Hide Live Activity:** calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` for each app macOS lists as a Protection Override client: every app, or only the ones you choose. **Shown** leaves Live Activities alone. While either the Live Activity or the menu bar icon is hidden, Disbar follows the public unified log (`MenuBarAgent` Live Activity events) to catch new apps within a second or two, with a 15-second check as a backup.
+- **Hide Fallback Menu Bar Icon:** sets `NSStatusItem VisibleCC Item-0 = false` for `AXVisualSupportAgent` and adds it to Control Center's `trackedApplications` list (System Settings → Menu Bar → Allow in the Menu Bar) as not allowed. If the icon still shows, Disbar briefly marks it as allowed and then not allowed again while `MenuBarAgent` is running. `MenuBarAgent` treats that change as the user removing the icon, so no ⌘-drag is needed. When you hide a Live Activity yourself, or after the Mac wakes, Disbar removes the icon as soon as it appears.
 - **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
 
