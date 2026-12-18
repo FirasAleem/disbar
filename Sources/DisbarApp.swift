@@ -73,7 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         if !MenuBarHidingManager.shared.isActive {
-            NSApp.terminate(nil)
+            // A Live Activity change may still be saving; quit once it's written.
+            ProtectionOverrideManager.afterPendingWrites { NSApp.terminate(nil) }
             return
         }
         // Back to invisible: no Dock icon, no menu bar.

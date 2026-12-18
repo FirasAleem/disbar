@@ -62,7 +62,8 @@ struct AccessStep: View {
             SetupFooter(step: permissionsOnly ? nil : .access,
                         waiting: model.hasAnyAccess ? nil : "Waiting for access…",
                         primary: permissionsOnly ? "Done" : "Continue",
-                        primaryEnabled: model.hasAnyAccess,
+                        // From the Permissions… menu item, Done always goes back to the main window.
+                        primaryEnabled: permissionsOnly || model.hasAnyAccess,
                         onBack: permissionsOnly ? nil : onBack,
                         onPrimary: onContinue)
                 .padding(.horizontal, 24)

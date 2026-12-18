@@ -16,6 +16,7 @@ struct StatusDetail: View {
         HStack(spacing: 4) {
             Image(systemName: symbol)
                 .foregroundStyle(color)
+                .accessibilityHidden(true)
             Text(text)
                 .foregroundStyle(.secondary)
         }

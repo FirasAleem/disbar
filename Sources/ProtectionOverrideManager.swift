@@ -271,11 +271,15 @@ enum ProtectionOverrideManager {
     /// Saves the mode and applies it, then calls `completion` on main with the refreshed client list.
     /// All Apps hides everything and Shown shows everything; Selected Apps starts from what's hidden now.
     static func setModeInBackground(_ newMode: LiveActivityMode, completion: @escaping @MainActor @Sendable ([DetectedClient]) -> Void) {
+        // Saved right away, so a window closing straight after sees the new mode. Without access the
+        // change is applied later, by applyInBackground, once access is back.
+        let defaults = UserDefaults.standard
+        defaults.set(newMode.rawValue, forKey: modeKey)
+        // All Apps and Shown cover every app, so apps removed from the Selected Apps list come back.
+        if newMode != .selectedApps { defaults.removeObject(forKey: removedKey) }
         queue.async {
-            // Re-check access so a just-revoked grant doesn't flip a setting that can't be saved.
             // During uninstall restore, skip the change but still report back so callers never hang.
             if canWrite && !restoring.withLock({ $0 }) {
-                UserDefaults.standard.set(newMode.rawValue, forKey: modeKey)
                 if isPrivateAPIAvailable {
                     switch newMode {
                     case .allApps: setAllDetected(true, includingSelf: true)
@@ -302,17 +306,29 @@ enum ProtectionOverrideManager {
 
     /// Adds an app to the Selected Apps list (with the plus button), hiding its Live Activity.
     static func addInBackground(clientID: String, completion: @escaping @MainActor @Sendable ([DetectedClient]) -> Void) {
-        let defaults = UserDefaults.standard
-        defaults.set(Array(removedClients.subtracting([clientID])).sorted(), forKey: removedKey)
-        queue.async { rememberKnown([clientID]) }
-        setHiddenInBackground(true, forClients: [clientID], completion: completion)
+        changeListInBackground(clientID: clientID, adding: true, completion: completion)
     }
 
     /// Removes an app from the Selected Apps list (with the minus button), showing its Live Activity.
     static func removeInBackground(clientID: String, completion: @escaping @MainActor @Sendable ([DetectedClient]) -> Void) {
-        let defaults = UserDefaults.standard
-        defaults.set(Array(removedClients.union([clientID])).sorted(), forKey: removedKey)
-        setHiddenInBackground(false, forClients: [clientID], completion: completion)
+        changeListInBackground(clientID: clientID, adding: false, completion: completion)
+    }
+
+    /// The list only changes once the Live Activity change is saved, so a refused write never leaves
+    /// an app hidden but missing from the list.
+    private static func changeListInBackground(clientID: String, adding: Bool, completion: @escaping @MainActor @Sendable ([DetectedClient]) -> Void) {
+        queue.async {
+            if canWrite && !restoring.withLock({ $0 }) {
+                setClients([clientID], hidden: adding)
+                if persistedHiddenClients()?.contains(clientID) == adding {
+                    let removed = adding ? removedClients.subtracting([clientID]) : removedClients.union([clientID])
+                    UserDefaults.standard.set(Array(removed).sorted(), forKey: removedKey)
+                    if adding { rememberKnown([clientID]) }
+                }
+            }
+            let clients = detectedClients()
+            DispatchQueue.main.async { completion(clients) }
+        }
     }
 
     private static func rememberKnown(_ ids: [String]) {
@@ -327,10 +343,17 @@ enum ProtectionOverrideManager {
         let defaults = UserDefaults.standard
         let known = Set(defaults.stringArray(forKey: knownKey) ?? [])
         let ids = detectedClients().map(\.id)
-        var hide = ids.filter { !known.contains($0) && defaults.bool(forKey: hideNewAppsKey) }
-        if let bid = Bundle.main.bundleIdentifier { hide.append(bid) }
-        setClients(hide, hidden: true)
-        rememberKnown(ids)
+        let newApps = ids.filter { !known.contains($0) && defaults.bool(forKey: hideNewAppsKey) }
+        let me = Bundle.main.bundleIdentifier.map { [$0] } ?? []
+        setClients(newApps + me, hidden: true)
+        // A new app counts as seen only once its hide is saved, so a failed write is retried.
+        let saved = Set(persistedHiddenClients() ?? [])
+        rememberKnown(ids.filter { !newApps.contains($0) || saved.contains($0) })
+    }
+
+    /// Calls `body` on main once every change queued so far has been written.
+    static func afterPendingWrites(_ body: @escaping @MainActor @Sendable () -> Void) {
+        queue.async { DispatchQueue.main.async(execute: body) }
     }
 
     /// Reads the client list in the background (after any pending writes) and returns it on main.

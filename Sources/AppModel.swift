@@ -13,7 +13,8 @@ final class AppModel {
     private(set) var openAtLogin = LoginItemManager.isEnabled
     private(set) var loginNeedsApproval = LoginItemManager.needsApproval
     private(set) var controlCenterAccess = FileAccess.controlCenterReadable()
-    private(set) var preferencesAccess = FileAccess.preferencesWritable()
+    /// Starts as a guess (Full Disk Access covers both), replaced by the real check in refresh().
+    private(set) var preferencesAccess = FileAccess.controlCenterReadable()
     private(set) var protectionOverrideAllowed = AXIsProcessTrusted()
     private(set) var menuBarError: String?
     private(set) var isUnsupported = false
@@ -91,17 +92,17 @@ final class AppModel {
         panel.message = "Choose an app whose Live Activity Disbar should hide."
         guard panel.runModal() == .OK, let url = panel.url,
               let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
-        removedClients.remove(bundleID)
         ProtectionOverrideManager.addInBackground(clientID: bundleID) { [weak self] in
             self?.clients = $0
+            self?.removedClients = ProtectionOverrideManager.removedClients
         }
     }
 
     /// The minus button: take an app off the list and show its Live Activity again.
     func remove(_ client: DetectedClient) {
-        removedClients.insert(client.id)
         ProtectionOverrideManager.removeInBackground(clientID: client.id) { [weak self] in
             self?.clients = $0
+            self?.removedClients = ProtectionOverrideManager.removedClients
         }
     }
 

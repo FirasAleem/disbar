@@ -55,7 +55,7 @@ struct MainView: View {
 
     private var footer: some View {
         HStack {
-            Text(MenuBarHidingManager.shared.isActive
+            Text(wantsAnyHiding
                  ? "Closing this window keeps Disbar running in the background."
                  : "Closing this window quits Disbar.")
                 .font(.subheadline)
@@ -103,10 +103,16 @@ struct MainView: View {
         default:
             break
         }
-        if let error = model.menuBarError, !model.showsMenuBarIcon {
+        if let error = model.menuBarError {
+            // Hiding or restoring the icon failed: try the same change again.
+            let showsIcon = model.showsMenuBarIcon
             return StatusHeader(title: "Disbar needs attention", message: error, symbol: warning, color: .orange,
                                 action: .init(title: "Try Again") {
-                                    ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: true)
+                                    if showsIcon {
+                                        MenuBarHidingManager.shared.hidesMenuBarIcon = false
+                                    } else {
+                                        ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: true)
+                                    }
                                 })
         }
         if model.loginNeedsApproval {
@@ -122,7 +128,10 @@ struct MainView: View {
         return StatusHeader(title: "Disbar is on", message: onMessage, symbol: "checkmark.circle.fill", color: .green)
     }
 
-    private var wantsAnyHiding: Bool { model.mode.hides || !model.showsMenuBarIcon }
+    /// Whether Disbar hides anything, so it keeps running after the window closes.
+    private var wantsAnyHiding: Bool {
+        (model.mode.hides && ProtectionOverrideManager.isPrivateAPIAvailable) || !model.showsMenuBarIcon
+    }
 
     private var onMessage: String {
         let icon = !model.showsMenuBarIcon
@@ -130,7 +139,8 @@ struct MainView: View {
         case .allApps:
             return icon ? "Hiding the Live Activity and its menu bar icon." : "Hiding the Live Activity."
         case .selectedApps:
-            let apps = "Hiding the Live Activity for \(model.hiddenCount) of \(model.listedClients.count) apps"
+            let total = model.listedClients.count
+            let apps = "Hiding the Live Activity for \(model.hiddenCount) of \(total) \(total == 1 ? "app" : "apps")"
             return icon ? apps + ", and its menu bar icon." : apps + "."
         case .shown:
             return "Hiding the menu bar icon."
@@ -151,10 +161,12 @@ struct MainView: View {
             }
         }
         .pickerStyle(.menu)
-        .disabled(!model.preferencesAccess)
+        .disabled(!model.preferencesAccess || !ProtectionOverrideManager.isPrivateAPIAvailable)
     }
 
     private var liveActivitySubtitle: String {
+        // Same check main's settings window made: without the private API Disbar doesn't apply modes.
+        if !ProtectionOverrideManager.isPrivateAPIAvailable { return "Not supported on this version of macOS." }
         if !model.preferencesAccess { return "Needs Full Disk Access." }
         switch model.mode {
         case .allApps:

@@ -9,13 +9,14 @@ struct SelectedAppsSection: View {
     @State private var selection: String?
 
     var body: some View {
+        let clients = model.listedClients
         Section {
             Toggle(isOn: $model.hideNewApps) {
                 FormRowLabel(title: "New apps", subtitle: "Hide the Live Activity for apps Disbar hasn't seen yet.")
             }
-            .withAddRemoveBar(model.listedClients.isEmpty ? addRemoveBar : nil)
+            .withAddRemoveBar(clients.isEmpty ? addRemoveBar : nil)
 
-            ForEach(model.listedClients) { client in
+            ForEach(clients) { client in
                 Toggle(isOn: Binding(get: { client.isLiveActivityHidden },
                                      set: { model.setHidden($0, for: client) })) {
                     FormRowLabel(title: client.displayName, subtitle: Self.lastUsedText(client.lastUsed)) {
@@ -27,8 +28,15 @@ struct SelectedAppsSection: View {
                 }
                 .contentShape(.rect)
                 .onTapGesture { selection = client.id }
-                .listRowBackground(selection == client.id ? Color.accentColor.opacity(0.15) : nil)
-                .withAddRemoveBar(client.id == model.listedClients.last?.id ? addRemoveBar : nil)
+                // Grouped Forms ignore listRowBackground on macOS, so the highlight reaches past the
+                // row's 10 pt padding itself. It's the unemphasized selection color, so text stays as is.
+                .background {
+                    if selection == client.id {
+                        Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
+                            .padding(-10)
+                    }
+                }
+                .withAddRemoveBar(client.id == clients.last?.id ? addRemoveBar : nil)
             }
         } header: {
             Text("Selected Apps")
@@ -37,6 +45,8 @@ struct SelectedAppsSection: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
+        // Without access, changes here couldn't be saved.
+        .disabled(!model.preferencesAccess)
     }
 
     /// The +/- bar along the bottom of the card, as in System Settings › Privacy & Security. SwiftUI
@@ -51,7 +61,7 @@ struct SelectedAppsSection: View {
                 model.remove(client)
                 selection = nil
             }
-            .disabled(selection == nil)
+            .disabled(!model.listedClients.contains { $0.id == selection })
             Spacer()
         }
         .padding(.horizontal, 4)
@@ -87,12 +97,16 @@ struct SelectedAppsSection: View {
         return workspace.icon(for: .application)
     }
 
+    private static let lastUsedFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return formatter
+    }()
+
     private static func lastUsedText(_ date: Date?) -> String? {
         guard let date else { return nil }
         if Date().timeIntervalSince(date) < 90 { return "Using Protection Override now" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return "Last used \(formatter.localizedString(for: date, relativeTo: Date()))"
+        return "Last used \(lastUsedFormatter.localizedString(for: date, relativeTo: Date()))"
     }
 }
 

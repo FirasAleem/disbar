@@ -43,6 +43,8 @@ struct ChooseStep: View {
             .scrollDisabled(true)
             .fitToContent()
             SetupFooter(step: .choose, primary: "Done", onBack: onBack) {
+                // Mark setup done first: background hiding only starts once it is.
+                MenuBarHidingManager.shared.hasCompletedOnboarding = true
                 model.setOpenAtLogin(openAtLogin)
                 model.setShowsMenuBarIcon(showsMenuBarIcon)
                 model.setMode(mode)

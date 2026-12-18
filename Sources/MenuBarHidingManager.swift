@@ -31,8 +31,10 @@ final class MenuBarHidingManager {
     }
 
     /// Disbar has something to keep hidden, so it keeps running after its window closes.
+    /// Nothing runs before setup is done, so a fresh install doesn't start hiding before the user
+    /// has chosen what to hide.
     var isActive: Bool {
-        hidesMenuBarIcon || ProtectionOverrideManager.mode.hides
+        hasCompletedOnboarding && (hidesMenuBarIcon || ProtectionOverrideManager.mode.hides)
     }
 
     var hasCompletedOnboarding: Bool {
