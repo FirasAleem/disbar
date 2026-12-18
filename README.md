@@ -3,8 +3,7 @@
 </h1>
 
 <p align="center">
-  Hide the <strong>System &amp; App Protection Override</strong> Live Activity and menu bar icon.<br>
-  SIP stays enabled. Disbar adds no icon to your Dock or menu bar.
+  Hide the <strong>System &amp; App Protection Override</strong> Live Activity and menu bar icon.
 </p>
 
 <p align="center">
@@ -132,7 +131,3 @@ spctl --assess --type execute --verbose=4 build/Disbar.app
 ## License
 
 MIT
-
-<p align="center">
-  <img src="Assets/icon.png" alt="" width="128" height="128">
-</p>
