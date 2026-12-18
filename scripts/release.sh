@@ -34,12 +34,8 @@ ZIP="$DIST/Disbar-$VERSION.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
 echo "==> Packaging DMG (drag to Applications)"
-STAGE="$(mktemp -d)"
-ditto "$APP" "$STAGE/Disbar.app"
-ln -s /Applications "$STAGE/Applications"
 DMG="$DIST/Disbar-$VERSION.dmg"
-hdiutil create -volname "Disbar" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
-rm -rf "$STAGE"
+./scripts/make_dmg.sh "$APP" "$DMG"
 SIGN_IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application:/ { print $2; exit }')"
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
