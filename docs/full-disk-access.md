@@ -1,10 +1,10 @@
 # Allow Full Disk Access
 
-Disbar needs Full Disk Access to change two of macOS's own settings files: Control Center's menu bar list and the Accessibility settings that hide the Live Activity. It uses the access for nothing else, and nothing leaves your Mac.
+Disbar doesn't need Full Disk Access anymore—during setup, you can grant access to just the two macOS settings files it changes (Control Center's menu bar list and `com.apple.universalaccess.plist`). Full Disk Access remains available as an optional fallback if you can't select a file, and existing installations that already granted it continue to work. Disbar uses the access for nothing else, and nothing leaves your Mac.
 
-These steps are for macOS 27.3 and later. Disbar shows the same steps in its setup window. **Show me how** opens them one at a time, with these screenshots, in a small window that stays above System Settings.
+These steps are for macOS 27.3 and later. You can also expand **Can't select a file? Use Full Disk Access instead** in Disbar's Allow Access setup step.
 
-1. **Click Open Settings… in Disbar, then click Full Disk Access** in Privacy & Security.
+1. **Click Open Full Disk Access Settings… in Disbar, then click Full Disk Access** in Privacy & Security.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="../Assets/full-disk-access/step1-dark.png">
@@ -18,7 +18,7 @@ These steps are for macOS 27.3 and later. Disbar shows the same steps in its set
      <img src="../Assets/full-disk-access/step2-light.png" alt="The + button, then Disbar and Add in the file picker" width="470">
    </picture>
 
-3. **Click Bypass System Protections.** The sheet is titled *Choose Folders for "Disbar" to Access Instead of Full Disk Access*. Disbar needs Full Disk Access, so use this button rather than **Choose Folders**.
+3. **Click Bypass System Protections.** The sheet is titled *Choose Folders for "Disbar" to Access Instead of Full Disk Access*. System Settings' **Choose Folders** refuses these two protected locations, so use **Bypass System Protections** if you're setting up Full Disk Access.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="../Assets/full-disk-access/step3-dark.png">
