@@ -5,6 +5,50 @@
     <link>https://raw.githubusercontent.com/stuible/disbar/main/appcast.xml</link>
 <!-- ITEMS -->
     <item>
+      <title>Disbar 1.5.0</title>
+      <pubDate>Sat, 19 Dec 2026 00:12:47 +0000</pubDate>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<h3>No more Full Disk Access</h3>
+<p>Disbar no longer needs Full Disk Access (<a href="https://github.com/stuible/disbar/issues/11">#11</a>, <a href="https://github.com/stuible/disbar/issues/19">#19</a>). It asks for access to just the two macOS settings files it changes:</p>
+<ul>
+<li><strong>Menu bar settings:</strong> Control Center's list of menu bar icons, where Disbar marks the Protection Override icon as hidden.</li>
+<li><strong>Live Activity settings:</strong> macOS's list of apps with a hidden Live Activity.</li>
+</ul>
+<p>In setup, click <strong>Allow…</strong> next to each, then <strong>Allow</strong> in the window that opens. Disbar opens each window on the right file. If macOS asks about data from other apps, click <strong>Allow</strong>.</p>
+<p>If you already gave Disbar Full Disk Access, it keeps working and there's nothing to do. You can switch: remove Disbar from Full Disk Access in System Settings › Privacy &amp; Security, then choose <strong>Disbar › Permissions…</strong> and click <strong>Allow…</strong> for each file. If you can't select a file, Full Disk Access still works, and setup shows the steps under <strong>Can't select a file?</strong></p>
+<p>Tested on macOS 27.3. Please let us know in <a href="https://github.com/stuible/disbar/issues/11">#11</a> how it goes on your Mac.</p>
+<h3>Also in this release</h3>
+<ul>
+<li><strong>Setup shows the System &amp; App Protection Override steps</strong>, with the button labels from macOS 27.3.</li>
+<li><strong>If macOS quits Disbar while you're turning on Full Disk Access</strong>, Disbar reopens on the access step (<a href="https://github.com/stuible/disbar/issues/19">#19</a>).</li>
+<li><strong>Update checks run every three days</strong> instead of daily.</li>
+<li><strong>Simpler README</strong>, with new Using Disbar and Troubleshooting sections.</li>
+</ul>
+<h3>Thank you</h3>
+<ul>
+<li><a href="https://github.com/Ein-Tim">@Ein-Tim</a> for pointing out that <a href="https://github.com/syscl/NoLive">NoLive</a> works without Full Disk Access and asking whether Disbar could too (<a href="https://github.com/stuible/disbar/issues/11">#11</a>).</li>
+<li><a href="https://github.com/adinklotz">@adinklotz</a> for asking which folders Disbar needs instead of all-or-nothing Full Disk Access (<a href="https://github.com/stuible/disbar/issues/11">#11</a>).</li>
+<li><a href="https://github.com/njvack">@njvack</a> for questioning whether Full Disk Access was really needed (<a href="https://github.com/stuible/disbar/issues/19">#19</a>).</li>
+<li><a href="https://github.com/tcolling">@tcolling</a> for reporting that Disbar couldn't be added to Full Disk Access on macOS 27.3 (<a href="https://github.com/stuible/disbar/issues/19">#19</a>).</li>
+<li><a href="https://github.com/syscl">@syscl</a> and the NoLive contributors, whose approach showed that per-file access works. Disbar's version is its own code.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/stuible/disbar/releases/download/v1.5.0/Disbar-1.5.0.zip" sparkle:edSignature="WgFEAQqCpYoYD2CBa3le1Smkd+6M3YVfCC+UNm8jPRFr5A6nB2KJC+P9D8u+NTIZ/uL1cmILHoySprb7ZXX6AA==" length="4992359" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Disbar 1.4.1</title>
       <pubDate>Fri, 18 Dec 2026 08:49:12 +0000</pubDate>
       <sparkle:version>10</sparkle:version>
