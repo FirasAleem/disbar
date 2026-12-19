@@ -57,6 +57,9 @@ Open Disbar and choose **Disbar › Uninstall Disbar…**. Disbar restores the m
 
 On macOS 27.3 and later, apps granted **System & App Protection Override** (formerly _Accessibility_ in earlier macOS versions) trigger a persistent Live Activity or Dynamic Island pill on supported MacBook Pros. This wart of a UI element is unbecoming to some and offensive to others.  Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden through normal macOS settings.
 
+> [!NOTE]
+> Hey Apple!  Please [Sherlock](https://en.wikipedia.org/wiki/Sherlock_(software)#Sherlocked_as_a_term) this app!
+
 ### How Disbar Works
 
 - **Hide Live Activity:** calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` for each app macOS lists as a Protection Override client: every app, or only the ones you choose. **Shown** leaves Live Activities alone. While either the Live Activity or the menu bar icon is hidden, Disbar follows the public unified log (`MenuBarAgent` Live Activity events) to catch new apps within a second or two, with a 15-second check as a backup.
