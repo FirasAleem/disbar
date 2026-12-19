@@ -55,9 +55,7 @@ Open Disbar and choose **Disbar › Uninstall Disbar…**. Disbar restores the m
 
 ## Why?
 
-On macOS 27.3 and later, apps granted **System & App Protection Override** (formerly _Accessibility_ in earlier macOS versions) trigger a persistent Live Activity (and Dynamic Island pill on supported MacBook Pros). Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden through normal macOS settings.
-
-Older versions did not save original settings. Disbar leaves settings without a saved original alone.
+On macOS 27.3 and later, apps granted **System & App Protection Override** (formerly _Accessibility_ in earlier macOS versions) trigger a persistent Live Activity or Dynamic Island pill on supported MacBook Pros. This wart of a UI element is unbecoming to some and offensive to others.  Even after turning off the per-app Live Activity switch in System Settings, macOS replaces it with a permanent fallback menu bar icon owned by `AXVisualSupportAgent` that cannot be hidden through normal macOS settings.
 
 ### How Disbar Works
 
@@ -74,7 +72,7 @@ brew trust stuible/tap   # newer Homebrew asks you to trust third-party taps onc
 brew install --cask stuible/tap/disbar
 ```
 
-Then open Disbar from Applications and follow the setup above. Disbar updates itself, so `brew upgrade` isn't needed. Use `brew uninstall --cask disbar` to remove it. Casks newer than 1.3.3 run Disbar’s restore command before removal. For older casks, use **Uninstall…** in Disbar first.
+Then open Disbar from Applications and follow the setup above. Disbar updates itself, so `brew upgrade` isn't needed. Use `brew uninstall --cask disbar` to remove it.
 
 ## Building from Source (Developers)
 
