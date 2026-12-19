@@ -146,7 +146,10 @@ final class AppModel {
     // MARK: - Refreshing
 
     func refresh() {
-        ProtectionOverrideManager.loadDetectedClients { [weak self] in self?.clients = $0 }
+        ProtectionOverrideManager.loadDetectedClients { [weak self] clients in
+            self?.clients = clients
+            self?.removedClients = ProtectionOverrideManager.removedClients
+        }
         mode = ProtectionOverrideManager.mode
         showsMenuBarIcon = !MenuBarHidingManager.shared.hidesMenuBarIcon
         openAtLogin = LoginItemManager.isEnabled

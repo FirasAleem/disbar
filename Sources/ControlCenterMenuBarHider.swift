@@ -25,6 +25,7 @@ final class ControlCenterMenuBarHider {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var verifyTimer: Timer?
     private var logWatcher: LiveActivityLogWatcher?
+    private var clientWatcher: LiveActivityClientWatcher?
     private var pendingEventWork: [DispatchWorkItem] = []
 
     private(set) var statusError: String?
@@ -88,6 +89,21 @@ final class ControlCenterMenuBarHider {
         }
         logWatcher?.start()
 
+        clientWatcher = LiveActivityClientWatcher(
+            onClientStateChanged: {
+                ProtectionOverrideManager.applyInBackground()
+            },
+            onEventTapAdded: { [weak self] in
+                ProtectionOverrideManager.hideActiveTapOwnersInBackground { [weak self] in
+                    guard let self, self.isRunning, self.hidesIcon else { return }
+                    self.expectIcon()
+                    self.ensureHidden()
+                }
+                ProtectionOverrideManager.applyInBackground()
+            }
+        )
+        clientWatcher?.start()
+
         verifyTimer?.invalidate()
         verifyTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -109,6 +125,8 @@ final class ControlCenterMenuBarHider {
         connectedAgent = nil
         logWatcher?.stop()
         logWatcher = nil
+        clientWatcher?.stop()
+        clientWatcher = nil
         removeObservers()
     }
 
@@ -182,6 +200,11 @@ final class ControlCenterMenuBarHider {
     /// shortly after (macOS registers the new client in DisplayInUseState a moment later).
     private func handleLogEvent() {
         guard isRunning else { return }
+        ProtectionOverrideManager.hideActiveTapOwnersInBackground { [weak self] in
+            guard let self, self.isRunning, self.hidesIcon else { return }
+            self.expectIcon()
+            self.ensureHidden()
+        }
         if Date() < iconExpectedUntil {
             ensureHidden()
         }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreFoundation
+import CoreGraphics
 import Darwin
 import Foundation
 import notify
@@ -17,9 +18,9 @@ struct DetectedClient: Identifiable, Hashable, Sendable {
 
 enum ProtectionOverrideManager {
     #if DISBAR_TEST
-    private static let universalAccessDomainName = "org.disbar.fixture.\(getpid())"
+    static let universalAccessDomainName = "org.disbar.fixture.\(getpid())"
     #else
-    private static let universalAccessDomainName = "com.apple.universalaccess"
+    static let universalAccessDomainName = "com.apple.universalaccess"
     #endif
     private static var universalAccessDomain: CFString { universalAccessDomainName as CFString }
     private static let log = Logger(subsystem: "com.stuible.Disbar", category: "liveActivity")
@@ -144,9 +145,11 @@ enum ProtectionOverrideManager {
         var seen: [String: Date] = [:]
 
         // 1. Parse DisplayInUseState for all active/recent apps
+        var parsedActiveState = saved != nil && stateData == nil
         if let stateData,
            let plist = try? PropertyListSerialization.propertyList(from: stateData, options: [], format: nil) as? [String: Any],
            let entries = plist["clients"] as? [[String: Any]] {
+            parsedActiveState = saved != nil
             for entry in entries {
                 guard let clientDict = entry["client"] as? [String: Any],
                       let identityKey = clientDict["identityKey"] as? String else {
@@ -157,6 +160,9 @@ enum ProtectionOverrideManager {
                 clientsByID[clientID] = (displayName, clientDict["bundlePath"] as? String)
                 if let used = lastUse(in: entry) { seen[clientID] = max(seen[clientID] ?? .distantPast, used) }
             }
+        }
+        if parsedActiveState {
+            pruneRemovedClients(activeIDs: Set(clientsByID.keys))
         }
 
         // 2. Include any already-hidden clients
@@ -213,6 +219,7 @@ enum ProtectionOverrideManager {
     /// Serializes every read-modify-write of the list, and keeps the `defaults` processes off main.
     private static let queue = DispatchQueue(label: "com.stuible.Disbar.liveActivity", qos: .utility)
     private static let applyQueued = OSAllocatedUnfairLock(initialState: false)
+    private static let tapCheckQueued = OSAllocatedUnfairLock(initialState: false)
 
     /// Before modes existed: true meant "hide for every app", false "show".
     private static let legacyAutomaticKey = "hideLiveActivitiesAutomatically"
@@ -242,6 +249,68 @@ enum ProtectionOverrideManager {
         #else
         FileAccess.preferencesWritable()
         #endif
+    }
+
+    /// Fast path for newly registered modifying event taps: `DisplayInUseState` can lag a new
+    /// client's Live Activity by ~10 s on macOS 27.3. Inspects tap registration metadata only
+    /// (without installing a tap or reading input) and hides third-party bundle owners in All Apps
+    /// mode. Calls `onHidden` on main if at least one new client was hidden.
+    static func hideActiveTapOwnersInBackground(onHidden: (@MainActor @Sendable () -> Void)? = nil) {
+        guard isPrivateAPIAvailable else { return }
+        let alreadyQueued = tapCheckQueued.withLock { queued in
+            defer { queued = true }
+            return queued
+        }
+        guard !alreadyQueued else { return }
+        queue.async {
+            tapCheckQueued.withLock { $0 = false }
+            guard !restoring.withLock({ $0 }), canWrite, mode == .allApps else { return }
+            let owners = activeModifyingTapBundleIDs()
+            guard !owners.isEmpty else { return }
+            guard let before = persistedHiddenClients() else { return }
+            let toHide = owners.filter { !before.contains($0) }
+            guard !toHide.isEmpty else { return }
+            log.notice("Hiding active tap owner(s) ahead of DisplayInUseState: \(toHide.joined(separator: ", "), privacy: .public)")
+            rememberKnown(toHide)
+            setClients(toHide, hidden: true, savedBefore: before)
+            if let onHidden {
+                DispatchQueue.main.async { onHidden() }
+            }
+        }
+    }
+
+    /// Bundle IDs of third-party apps currently owning an enabled, modifying (`defaultTap`) event tap.
+    static func activeModifyingTapBundleIDs() -> [String] {
+        var taps = Array(repeating: CGEventTapInformation(), count: 128)
+        var count: UInt32 = 0
+        guard CGGetEventTapList(UInt32(taps.count), &taps, &count) == .success else { return [] }
+        let entries = taps.prefix(Int(min(count, UInt32(taps.count)))).map {
+            (enabled: $0.enabled, isDefault: $0.options == .defaultTap, pid: $0.tappingProcess)
+        }
+        let myBundleID = Bundle.main.bundleIdentifier
+        return filterTapOwners(entries, excludingBundleID: myBundleID) { pid in
+            NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        }
+    }
+
+    static func filterTapOwners(
+        _ taps: [(enabled: Bool, isDefault: Bool, pid: pid_t)],
+        excludingBundleID: String? = nil,
+        resolveBundleID: (pid_t) -> String?
+    ) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for tap in taps {
+            guard tap.enabled, tap.isDefault, tap.pid > 0 else { continue }
+            guard let bid = resolveBundleID(tap.pid),
+                  !bid.isEmpty,
+                  !bid.hasPrefix("com.apple."),
+                  bid != excludingBundleID else { continue }
+            if seen.insert(bid).inserted {
+                result.append(bid)
+            }
+        }
+        return result
     }
 
     /// Applies the current mode in the background: All Apps hides every detected client, Selected
@@ -338,11 +407,28 @@ enum ProtectionOverrideManager {
         if updated != known { defaults.set(Array(updated).sorted(), forKey: knownKey) }
     }
 
+    private static func forgetKnown(_ ids: Set<String>) {
+        let defaults = UserDefaults.standard
+        let known = Set(defaults.stringArray(forKey: knownKey) ?? [])
+        let updated = known.subtracting(ids)
+        if updated != known { defaults.set(Array(updated).sorted(), forKey: knownKey) }
+    }
+
+    /// Once a removed app leaves DisplayInUseState, forget it so relaunching it later treats it
+    /// like a new app again (matching System Settings › Privacy & Security › Accessibility).
+    private static func pruneRemovedClients(activeIDs: Set<String>) {
+        let current = removedClients
+        let departed = current.subtracting(activeIDs)
+        guard !departed.isEmpty else { return }
+        UserDefaults.standard.set(Array(current.subtracting(departed)).sorted(), forKey: removedKey)
+        forgetKnown(departed)
+    }
+
     /// Selected Apps: apps seen for the first time follow "New apps". Disbar itself is always hidden.
     private static func hideNewClients() {
         let defaults = UserDefaults.standard
-        let known = Set(defaults.stringArray(forKey: knownKey) ?? [])
         let ids = detectedClients().map(\.id)
+        let known = Set(defaults.stringArray(forKey: knownKey) ?? [])
         let newApps = ids.filter { !known.contains($0) && defaults.bool(forKey: hideNewAppsKey) }
         let me = Bundle.main.bundleIdentifier.map { [$0] } ?? []
         setClients(newApps + me, hidden: true)
@@ -401,35 +487,45 @@ enum ProtectionOverrideManager {
     }
 
     private static func setAllDetected(_ hidden: Bool, includingSelf: Bool) {
-        var ids = detectedClients().map(\.id)
+        let saved = persistedDomain()
+        var ids = detectedClients(saved: saved).map(\.id)
         rememberKnown(ids)
         if includingSelf, let bid = Bundle.main.bundleIdentifier, !ids.contains(bid) {
             ids.append(bid)
         }
         // Showing covers every client in the hidden list, but only active clients count as detected
-        // once shown. Re-hide the ones that were hidden before Disbar showed them, or they're lost.
+        // once shown. When switching back to All Apps, also re-hide clients Disbar previously hid or
+        // saw recently: macOS can keep a Live Activity on screen after an unhidden app quits and
+        // drops out of DisplayInUseState.
         if hidden {
-            let originals = UserDefaults.standard.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
-            for (id, wasHidden) in originals.sorted(by: { $0.key < $1.key }) where wasHidden && !ids.contains(id) {
+            let defaults = UserDefaults.standard
+            let originals = defaults.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
+            let recentCutoff = Date().addingTimeInterval(-600)
+            let lastUsed = defaults.dictionary(forKey: lastUsedKey) as? [String: Date] ?? [:]
+            var extra = Set(originals.keys)
+            for (id, date) in lastUsed where date >= recentCutoff {
+                extra.insert(id)
+            }
+            for id in extra.sorted() where !ids.contains(id) {
                 ids.append(id)
             }
         }
-        setClients(ids, hidden: hidden)
+        setClients(ids, hidden: hidden, savedBefore: hiddenClients(in: saved))
     }
 
-    private static func setClients(_ ids: [String], hidden: Bool) {
+    private static func setClients(_ ids: [String], hidden: Bool, savedBefore: [String]? = nil) {
         guard !ids.isEmpty else { return }
-        guard let before = persistedHiddenClients() else {
+        guard let before = savedBefore ?? persistedHiddenClients() else {
             log.error("Cannot save original Live Activity settings. Skipping change.")
             return
         }
         let defaults = UserDefaults.standard
         var originals = defaults.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
         let candidates = ids.filter { originals[$0] == nil && before.contains($0) != hidden }
-        setHidden(hidden, forClients: ids, savedBefore: before)
+        let after = setHidden(hidden, forClients: ids, savedBefore: before)
         // Record originals only for changes that actually reached disk, so a failed write never
         // makes uninstall "restore" apps Disbar didn't change.
-        guard !candidates.isEmpty, let after = persistedHiddenClients() else { return }
+        guard !candidates.isEmpty, let after else { return }
         let changed = candidates.filter { after.contains($0) == hidden }
         guard !changed.isEmpty else { return }
         for id in changed { originals[id] = !hidden }
@@ -440,9 +536,11 @@ enum ProtectionOverrideManager {
     /// in-process write), fall back to `/usr/bin/defaults`, which runs as a separate process with
     /// Disbar's Full Disk Access, then post the same notification the setter would have. Writes only
     /// from a list just read back from disk, never from a failed read. Credit: Firas Aleem (#9).
-    private static func setHidden(_ hidden: Bool, forClients ids: [String], savedBefore: [String]) {
+    /// Returns the persisted hidden list after the write (or `savedBefore` if nothing needed writing).
+    @discardableResult
+    private static func setHidden(_ hidden: Bool, forClients ids: [String], savedBefore: [String]) -> [String]? {
         let pending = ids.filter { savedBefore.contains($0) != hidden }
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty else { return savedBefore }
         #if !DISBAR_TEST
         // Without the private setter, the defaults fallback below still saves the change.
         if let setter = setHiddenSymbol {
@@ -453,12 +551,12 @@ enum ProtectionOverrideManager {
         let verb = hidden ? "hidden" : "shown"
         guard let afterSetter = persistedHiddenClients() else {
             log.error("Couldn't read back com.apple.universalaccess to verify Live Activity changes")
-            return
+            return nil
         }
         let unsaved = pending.filter { afterSetter.contains($0) != hidden }
         if unsaved.isEmpty {
             log.notice("Live Activity \(verb, privacy: .public) for \(pending.count) app(s); saved on disk")
-            return
+            return afterSetter
         }
 
         log.notice("macOS didn't save the Live Activity change for \(unsaved.joined(separator: ", "), privacy: .public); writing with defaults")
@@ -469,12 +567,14 @@ enum ProtectionOverrideManager {
             #endif
         }
 
-        let stillUnsaved = persistedHiddenClients().map { saved in unsaved.filter { saved.contains($0) != hidden } } ?? unsaved
+        let afterDefaults = persistedHiddenClients()
+        let stillUnsaved = afterDefaults.map { saved in unsaved.filter { saved.contains($0) != hidden } } ?? unsaved
         if stillUnsaved.isEmpty {
             log.notice("Live Activity \(verb, privacy: .public) for \(pending.count) app(s); saved on disk via defaults")
         } else {
             log.error("Couldn't save the Live Activity change for \(stillUnsaved.joined(separator: ", "), privacy: .public); check access to ~/Library/Preferences")
         }
+        return afterDefaults
     }
 
     private static func normalizeIdentityKey(_ key: String) -> String {

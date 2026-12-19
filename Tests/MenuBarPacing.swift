@@ -72,6 +72,7 @@ extension ControlCenterMenuBarHider {
         ControlCenterMenuBarHider.testPacing()
         testHiddenClients()
         #if DISBAR_TEST
+        await testEarlyClientDetection()
         await ControlCenterMenuBarHider.testRestore()
         #endif
         let old = Process()
@@ -206,9 +207,123 @@ extension ControlCenterMenuBarHider {
         precondition(M.persistedHiddenClients()?.contains("active") == false)
         print("PASS: Selected Apps keeps per-app choices and hides new apps only when asked")
 
+        // Removing an active app hides it from the list while active, then forgets it once it leaves
+        // DisplayInUseState so relaunching it later treats it like a new app again.
+        await withCheckedContinuation { c in M.removeInBackground(clientID: "second") { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("second") == false)
+        precondition(M.removedClients.contains("second"))
+        M.applyInBackground()
+        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("second") == false)
+        // App quits and drops out of DisplayInUseState -> pruned & forgotten.
+        suite.set(try! PropertyListSerialization.data(
+            fromPropertyList: ["clients": [["client": ["identityKey": "bundle:active"]]]],
+            format: .binary, options: 0), forKey: "DisplayInUseState")
+        suite.synchronize()
+        M.applyInBackground()
+        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        precondition(!M.removedClients.contains("second"))
+        // App relaunches and re-enters DisplayInUseState -> hidden again because "New apps" is on.
+        addClient("second")
+        M.applyInBackground()
+        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("second") == true)
+        print("PASS: removing an app forgets it after it leaves DisplayInUseState")
+
+        // Lingering Live Activity: remove an app, let it leave DisplayInUseState, then switch to
+        // All Apps while it's still absent -> All Apps re-hides it immediately.
+        await withCheckedContinuation { c in M.removeInBackground(clientID: "second") { _ in c.resume() } }
+        suite.set(try! PropertyListSerialization.data(
+            fromPropertyList: ["clients": [["client": ["identityKey": "bundle:active"]]]],
+            format: .binary, options: 0), forKey: "DisplayInUseState")
+        suite.synchronize()
+        M.applyInBackground()
+        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("second") == false)
+        await withCheckedContinuation { c in M.setModeInBackground(.allApps) { _ in c.resume() } }
+        precondition(M.persistedHiddenClients()?.contains("second") == true)
+        print("PASS: switching to All Apps re-hides recently removed apps even after they leave DisplayInUseState")
+
         let ok = await M.restore()
         precondition(ok && M.persistedHiddenClients() == ["original"])
         print("PASS: uninstall restores original opt-outs")
     }
+}
+
+@MainActor
+func testEarlyClientDetection() async {
+    typealias M = ProtectionOverrideManager
+
+    // 1. Tap owner filtering
+    let bundles: [pid_t: String] = [
+        10: "com.example.AppA",
+        11: "com.example.AppB",
+        12: "com.apple.Siri",
+        13: "com.stuible.Disbar",
+        14: "",
+        15: "com.example.AppA",
+    ]
+    let filtered = M.filterTapOwners([
+        (enabled: true, isDefault: true, pid: 10),
+        (enabled: false, isDefault: true, pid: 11),  // disabled
+        (enabled: true, isDefault: false, pid: 11),  // listen-only
+        (enabled: true, isDefault: true, pid: 12),   // Apple
+        (enabled: true, isDefault: true, pid: 13),   // Disbar itself
+        (enabled: true, isDefault: true, pid: 14),   // empty bundle ID
+        (enabled: true, isDefault: true, pid: 99),   // unresolved PID
+        (enabled: true, isDefault: true, pid: 0),    // invalid PID
+        (enabled: true, isDefault: true, pid: 15),   // duplicate bundle ID
+    ], excludingBundleID: "com.stuible.Disbar") { bundles[$0] }
+    precondition(filtered == ["com.example.AppA"])
+
+    // 2. KVO on DisplayInUseState: client set changes fire, timestamp-only updates don't
+    let domain = "org.disbar.fixture.\(getpid())"
+    var kvoHits = 0
+
+    let watcher = LiveActivityClientWatcher(
+        domainName: domain,
+        onClientStateChanged: { kvoHits += 1 },
+        onEventTapAdded: {}
+    )
+    watcher.start()
+
+    let suite = UserDefaults(suiteName: domain)!
+    func makeState(_ clients: [(String, Double)]) -> Data {
+        let entries = clients.map { id, ts in
+            ["client": ["identityKey": id], "lastTimedActivityTime": ts] as [String: Any]
+        }
+        return try! PropertyListSerialization.data(fromPropertyList: ["clients": entries], format: .binary, options: 0)
+    }
+    suite.set(makeState([("bundle:app1", 10.0)]), forKey: "DisplayInUseState")
+    for _ in 0..<20 where kvoHits == 0 {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    precondition(kvoHits == 1, "Expected KVO to fire when client set changes, got \(kvoHits)")
+
+    // Timestamp-only update for the same client should not fire
+    suite.set(makeState([("bundle:app1", 20.0)]), forKey: "DisplayInUseState")
+    try? await Task.sleep(for: .milliseconds(50))
+    precondition(kvoHits == 1, "Expected timestamp-only DisplayInUseState update to be ignored, got \(kvoHits)")
+
+    // Adding a second client should fire
+    suite.set(makeState([("bundle:app1", 25.0), ("bundle:app2", 25.0)]), forKey: "DisplayInUseState")
+    for _ in 0..<20 where kvoHits < 2 {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    precondition(kvoHits == 2, "Expected KVO to fire on new client, got \(kvoHits)")
+
+    // Unrecognized payload fires conservatively
+    suite.set(Data([1, 2, 3]), forKey: "DisplayInUseState")
+    for _ in 0..<20 where kvoHits < 3 {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    precondition(kvoHits == 3, "Expected unrecognized DisplayInUseState payload to fire, got \(kvoHits)")
+
+    // Stopping the watcher prevents further callbacks
+    watcher.stop()
+    suite.set(makeState([("bundle:app3", 30.0)]), forKey: "DisplayInUseState")
+    try? await Task.sleep(for: .milliseconds(50))
+    precondition(kvoHits == 3, "Expected no KVO callbacks after stop(), got \(kvoHits)")
+    print("PASS: tap owner filtering and KVO DisplayInUseState observation")
 }
 #endif
