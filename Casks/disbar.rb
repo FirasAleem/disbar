@@ -1,6 +1,6 @@
 cask "disbar" do
-  version "1.4.1"
-  sha256 "8a530ddaa6a6eb45771d3761f87bda4a56dd588f0ff67ac905b51d203d6d86e1"
+  version "1.5.0"
+  sha256 "42518fc2cbda570d2b704c1aa0c00602453373565fd724679d3f6f3b75081f64"
 
   url "https://github.com/stuible/disbar/releases/download/v#{version}/Disbar-#{version}.zip"
   name "Disbar"
