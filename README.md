@@ -110,10 +110,6 @@ open /Applications/Disbar.app
 
 macOS ties Disbar's file access and Protection Override permission to its signing identity and bundle ID. To test setup from scratch without touching an installed copy's permissions, copy the build to a path containing `/build/` (Disbar offers to move itself to Applications from anywhere else), give it a different `CFBundleIdentifier`, and re-sign it ad hoc. Ad-hoc copies hide and show the menu bar icon more slowly than a signed build in /Applications, so check speed with a signed build.
 
-### Publishing a Release
-
-`scripts/release.sh` builds the app, notarizes it, creates the DMG and zip, publishes the GitHub release, updates the Sparkle `appcast.xml`, and bumps the cask in [`stuible/homebrew-tap`](https://github.com/stuible/homebrew-tap). It uses the version in `Info.plist` and optional notes from `scripts/notes/<version>.md`. It needs a `notarytool` keychain profile (default `disbar-notary`) and Sparkle's EdDSA key in the keychain (`generate_keys --account disbar`).
-
 ### Notarizing a Release Build Manually
 
 If you have a `Developer ID Application` certificate and a `notarytool` keychain profile configured:
