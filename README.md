@@ -29,31 +29,25 @@
 
 **[Download the latest release (`Disbar.dmg`)](https://github.com/stuible/disbar/releases/latest)** (macOS 27.3+, Apple Silicon).
 
-1. **Install:** Open the DMG and drag **Disbar** onto **Applications**. If you open Disbar from anywhere else, it offers to move itself there.
-2. **Open Disbar** and follow the setup assistant:
-   - **Allow access (required):** Disbar changes two of macOS's own settings files, and asks for access to just those two. It doesn't need Full Disk Access.
-     - **Menu bar settings:** Control Center's `Preferences` folder (`~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences`), which lists the menu bar icons. Disbar marks the Protection Override icon as hidden there.
-     - **Live Activity settings:** `~/Library/Preferences/com.apple.universalaccess.plist`, macOS's list of apps with a hidden Live Activity. Disbar adds apps to it.
+1. **Install:** open the DMG and drag **Disbar** to **Applications**.
+2. **Open Disbar** and follow the three setup steps:
+   - **Allow access:** click **Allow…** next to each settings file, then **Allow** in the window that opens. If macOS asks about data from other apps, click **Allow**. No Full Disk Access needed.
+   - **System & App Protection Override (optional):** lets Disbar check that the icon is gone. Click **Open Settings…**, add Disbar with **+**, click **OK** next to each item, then **Allow System & App Protection Override**.
+   - **Choose what to hide:** the Live Activity for all apps or only the ones you pick, plus the menu bar icon.
 
-     To allow them:
-     1. Click **Allow…** next to **Menu bar settings**. If macOS asks whether Disbar can access data from other apps, click **Allow**.
-     2. In the window that opens, click **Allow**. It's already open on the right folder.
-     3. Click **Allow…** next to **Live Activity settings**, select `com.apple.universalaccess.plist` (the only file you can select), then click **Allow**.
+Disbar only changes two of macOS's own settings files: Control Center's menu bar list (`~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences`) and the list of apps with a hidden Live Activity (`~/Library/Preferences/com.apple.universalaccess.plist`). Nothing leaves your Mac.
 
-     Disbar changes nothing else, and nothing leaves your Mac. If you can't select a file, open **Can't select a file? Use Full Disk Access instead** in Disbar for the steps.
+### Using Disbar
 
-   - **System & App Protection Override (optional):** lets Disbar check whether the icon is still showing (for example after a reboot) and remove it automatically.
-     1. Click **Open Settings…**
-     2. Click **+** below the list, choose **Disbar**, then click **Add**.
-     3. Click **OK** next to each item, then **Allow System & App Protection Override**.
-     4. Enter your password if asked.
-   - **Choose what to hide:** the Live Activity for every app, or only for the apps you choose, plus the menu bar icon, and whether Disbar opens at login.
-3. **Check the status line** at the top of the window. It says what Disbar is hiding, or what needs attention, with one button to fix it.
-   - **Live Activity:** **Hidden for All Apps**, **Hidden for Selected Apps**, or **Shown**.
-   - **Hidden for Selected Apps** adds a list of every app that uses Protection Override, most recently used first, each with its own switch. **New apps** decides whether apps Disbar hasn't seen yet are hidden too. **+** adds an app yourself, and **−** removes the selected one from the list and shows its Live Activity again.
-   - **Menu bar icon:** on means the icon is shown, as in System Settings › Menu Bar. macOS shows it whenever a Live Activity is hidden, so leave it off to hide both.
-4. **Updates** are checked automatically (v1.3.0 and later). Choose **Disbar › Check for Updates…** to check now.
-5. **Close the window:** Disbar keeps running invisibly, with no Dock or menu bar icon, as long as it has something to hide. Reopen it from Applications anytime to change settings. **Disbar › Permissions…** reopens the access step.
+- **Live Activity:** **Hidden for All Apps**, **Hidden for Selected Apps**, or **Shown**. **Hidden for Selected Apps** lists every app that uses Protection Override, most recently used first, each with its own switch. **New apps** decides whether apps Disbar hasn't seen yet are hidden too. **+** adds an app, and **−** removes one and shows its Live Activity again.
+- **Menu bar icon:** on means the icon is shown, as in System Settings › Menu Bar. macOS shows it whenever a Live Activity is hidden, so leave it off to hide both.
+
+### Troubleshooting
+
+- **Check the status line** at the top of Disbar's window. It says what Disbar is hiding, or what needs attention, with one button to fix it.
+- **Access missing or revoked:** choose **Disbar › Permissions…** to reopen the access step and click **Allow…** again.
+- **Can't select a file when allowing access:** open **Can't select a file? Use Full Disk Access instead** in that step and follow the steps there.
+- **Icon came back after a reboot:** allow System & App Protection Override so Disbar can notice and remove it automatically.
 
 ### Uninstalling
 
