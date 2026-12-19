@@ -21,9 +21,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4.1</string>
+	<string>1.5.0</string>
 	<key>CFBundleVersion</key>
-	<string>10</string>
+	<string>11</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>27.3</string>
 	<key>LSUIElement</key>
@@ -34,11 +34,11 @@
 	<string>NSApplication</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
-	<key>SUScheduledCheckInterval</key>
-	<integer>259200</integer>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/stuible/disbar/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>Jg8tm1ehBsr8+SixDltCWfSKuE9aqvFUdSjaSOKCPjI=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>259200</integer>
 </dict>
 </plist>
