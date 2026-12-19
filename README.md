@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  Hide the <strong>System &amp; App Protection Override</strong> Live Activity and menu bar icon.
+  Hide the pesky <strong>System &amp; App Protection Override</strong> Live Activity and menu bar icon.  Resist the Apple nanny state!
 </p>
 
 <p align="center">
