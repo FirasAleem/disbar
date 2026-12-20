@@ -545,9 +545,9 @@ final class ControlCenterMenuBarHider {
                     prev = f
                 } else {
                     prev = nil; count = 0; firstSeen = nil
-                    // Steady-state check: if the icon is already hidden/unavailable, don't burn
-                    // the full settle window polling it.
-                    if !waking && !manual { break }
+                    // Steady-state check: outside the launch window, an icon that's already
+                    // hidden doesn't need the full settle window.
+                    if !waking && !manual && !inLaunchWindow, case .hidden = lastState { break }
                 }
                 Thread.sleep(forTimeInterval: waking ? 0.1 : 0.15)
             }

@@ -311,10 +311,8 @@ enum ProtectionOverrideManager {
             let toHide = owners.filter { !before.contains($0) }
             guard !toHide.isEmpty, canWrite else { return }
             log.notice("Hiding active tap owner(s) ahead of DisplayInUseState: \(toHide.joined(separator: ", "), privacy: .public)")
-            guard let after = setClients(toHide, hidden: true, savedBefore: before) else { return }
-            let persisted = toHide.filter { after.contains($0) }
-            guard !persisted.isEmpty else { return }
-            rememberKnown(persisted)
+            rememberKnown(toHide)
+            _ = setClients(toHide, hidden: true, savedBefore: before)
             if let onHidden {
                 DispatchQueue.main.async { onHidden() }
             }

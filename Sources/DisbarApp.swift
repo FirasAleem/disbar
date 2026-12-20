@@ -39,7 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler {
-            AccessRelauncher.disarm()
             MenuBarHidingManager.shared.handleApplicationWillTerminate()
             exit(0)
         }
