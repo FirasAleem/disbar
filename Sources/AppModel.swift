@@ -13,6 +13,10 @@ final class AppModel {
     /// The Selected Apps order, kept while the window is open so rows don't move under the pointer
     /// as apps use Protection Override. Apps that show up meanwhile go last.
     @ObservationIgnored private var listOrder: [String: Int] = [:]
+    /// Pending optimistic switch writes, so an earlier background snapshot doesn't flip a switch back.
+    @ObservationIgnored private var pendingHidden: [String: (hidden: Bool, token: UInt64)] = [:]
+    @ObservationIgnored private var writeToken: UInt64 = 0
+    @ObservationIgnored private var iconCache: [String: NSImage] = [:]
     private(set) var mode = ProtectionOverrideManager.mode
     private(set) var showsMenuBarIcon = !MenuBarHidingManager.shared.hidesMenuBarIcon
     private(set) var openAtLogin = LoginItemManager.isEnabled
@@ -45,6 +49,34 @@ final class AppModel {
 
     var hasAnyAccess: Bool { access != .none }
 
+    /// Whether Live Activity hiding is both selected and supported on this macOS.
+    var hidesLiveActivity: Bool {
+        mode.hides && ProtectionOverrideManager.isPrivateAPIAvailable
+    }
+
+    /// Whether Disbar hides at least one supported indicator, so it keeps running after closing the window.
+    var wantsAnyHiding: Bool {
+        hidesLiveActivity || !showsMenuBarIcon
+    }
+
+    func icon(for client: DetectedClient) -> NSImage {
+        let key = client.bundlePath ?? client.id
+        if let cached = iconCache[key] { return cached }
+        let workspace = NSWorkspace.shared
+        let image: NSImage
+        if let path = client.bundlePath {
+            image = workspace.icon(forFile: path)
+        } else if client.id.hasPrefix("/") {
+            image = workspace.icon(forFile: client.id)
+        } else if let url = workspace.urlForApplication(withBundleIdentifier: client.id) {
+            image = workspace.icon(forFile: url.path)
+        } else {
+            image = workspace.icon(for: .application)
+        }
+        iconCache[key] = image
+        return image
+    }
+
     /// Apps in the Selected Apps list: everything that uses Protection Override, except Disbar and
     /// apps removed with the minus button, most recently used first as of when the window opened.
     var listedClients: [DetectedClient] {
@@ -71,36 +103,68 @@ final class AppModel {
 
     // MARK: - Actions
 
+    func completeOnboarding() {
+        MenuBarHidingManager.shared.hasCompletedOnboarding = true
+        AccessRelauncher.consumeResume()
+        AccessRelauncher.disarm()
+        MenuBarHidingManager.shared.startIfActive()
+    }
+
+    func retryMenuBarAction() {
+        if showsMenuBarIcon {
+            MenuBarHidingManager.shared.hidesMenuBarIcon = false
+        } else {
+            ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: true)
+        }
+    }
+
     func setMode(_ newMode: LiveActivityMode) {
-        mode = newMode
+        if mode != newMode { mode = newMode }
         ProtectionOverrideManager.setModeInBackground(newMode) { [weak self] clients in
-            self?.clients = clients
-            self?.mode = ProtectionOverrideManager.mode
+            guard let self else { return }
+            self.applyClients(clients)
+            let updatedMode = ProtectionOverrideManager.mode
+            if self.mode != updatedMode { self.mode = updatedMode }
+            let removed = ProtectionOverrideManager.removedClients
+            if self.removedClients != removed { self.removedClients = removed }
             if newMode.hides {
                 MenuBarHidingManager.shared.startExpectingIcon()
             } else {
                 MenuBarHidingManager.shared.startIfActive()
             }
         }
+        let removed = ProtectionOverrideManager.removedClients
+        if removedClients != removed { removedClients = removed }
     }
 
     func setShowsMenuBarIcon(_ shows: Bool) {
-        showsMenuBarIcon = shows
+        if showsMenuBarIcon != shows { showsMenuBarIcon = shows }
         MenuBarHidingManager.shared.hidesMenuBarIcon = !shows
     }
 
     func setOpenAtLogin(_ enabled: Bool) {
         LoginItemManager.setEnabled(enabled)
-        openAtLogin = LoginItemManager.isEnabled
-        loginNeedsApproval = LoginItemManager.needsApproval
+        let status = LoginItemManager.status
+        let isEnabled = status == .enabled
+        let needsApproval = status == .requiresApproval
+        if openAtLogin != isEnabled { openAtLogin = isEnabled }
+        if loginNeedsApproval != needsApproval { loginNeedsApproval = needsApproval }
     }
 
     func setHidden(_ hidden: Bool, for client: DetectedClient) {
-        if let index = clients.firstIndex(where: { $0.id == client.id }) {
+        writeToken &+= 1
+        let token = writeToken
+        pendingHidden[client.id] = (hidden, token)
+        if let index = clients.firstIndex(where: { $0.id == client.id }),
+           clients[index].isLiveActivityHidden != hidden {
             clients[index].isLiveActivityHidden = hidden
         }
-        ProtectionOverrideManager.setHiddenInBackground(hidden, forClients: [client.id]) { [weak self] in
-            self?.clients = $0
+        ProtectionOverrideManager.setHiddenInBackground(hidden, forClients: [client.id]) { [weak self] fetched in
+            guard let self else { return }
+            if self.pendingHidden[client.id]?.token == token {
+                self.pendingHidden.removeValue(forKey: client.id)
+            }
+            self.applyClients(fetched)
             if hidden { MenuBarHidingManager.shared.startExpectingIcon() }
         }
     }
@@ -115,18 +179,37 @@ final class AppModel {
         panel.message = "Choose an app whose Live Activity Disbar should hide."
         guard panel.runModal() == .OK, let url = panel.url,
               let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
-        ProtectionOverrideManager.addInBackground(clientID: bundleID) { [weak self] in
-            self?.clients = $0
-            self?.removedClients = ProtectionOverrideManager.removedClients
+        ProtectionOverrideManager.addInBackground(clientID: bundleID) { [weak self] fetched in
+            guard let self else { return }
+            self.applyClients(fetched)
+            let removed = ProtectionOverrideManager.removedClients
+            if self.removedClients != removed { self.removedClients = removed }
         }
     }
 
     /// The minus button: take an app off the list and show its Live Activity again.
     func remove(_ client: DetectedClient) {
-        ProtectionOverrideManager.removeInBackground(clientID: client.id) { [weak self] in
-            self?.clients = $0
-            self?.removedClients = ProtectionOverrideManager.removedClients
+        ProtectionOverrideManager.removeInBackground(clientID: client.id) { [weak self] fetched in
+            guard let self else { return }
+            self.applyClients(fetched)
+            let removed = ProtectionOverrideManager.removedClients
+            if self.removedClients != removed { self.removedClients = removed }
         }
+    }
+
+    private func applyClients(_ fetched: [DetectedClient]) {
+        let merged: [DetectedClient]
+        if pendingHidden.isEmpty {
+            merged = fetched
+        } else {
+            merged = fetched.map { client in
+                guard let pending = pendingHidden[client.id] else { return client }
+                var copy = client
+                copy.isLiveActivityHidden = pending.hidden
+                return copy
+            }
+        }
+        if clients != merged { clients = merged }
     }
 
     /// The locations Disbar can't use yet.
@@ -147,17 +230,26 @@ final class AppModel {
 
     func refresh() {
         ProtectionOverrideManager.loadDetectedClients { [weak self] clients in
-            self?.clients = clients
-            self?.removedClients = ProtectionOverrideManager.removedClients
+            guard let self else { return }
+            self.applyClients(clients)
+            let removed = ProtectionOverrideManager.removedClients
+            if self.removedClients != removed { self.removedClients = removed }
         }
-        mode = ProtectionOverrideManager.mode
-        showsMenuBarIcon = !MenuBarHidingManager.shared.hidesMenuBarIcon
-        openAtLogin = LoginItemManager.isEnabled
-        loginNeedsApproval = LoginItemManager.needsApproval
-        protectionOverrideAllowed = AXIsProcessTrusted()
-        menuBarError = MenuBarHidingManager.shared.statusError
-        isUnsupported = ControlCenterMenuBarHider.shared.isUnsupported
-        removedClients = ProtectionOverrideManager.removedClients
+        let currentMode = ProtectionOverrideManager.mode
+        if mode != currentMode { mode = currentMode }
+        let showsIcon = !MenuBarHidingManager.shared.hidesMenuBarIcon
+        if showsMenuBarIcon != showsIcon { showsMenuBarIcon = showsIcon }
+        let loginStatus = LoginItemManager.status
+        let isEnabled = loginStatus == .enabled
+        if openAtLogin != isEnabled { openAtLogin = isEnabled }
+        let needsApproval = loginStatus == .requiresApproval
+        if loginNeedsApproval != needsApproval { loginNeedsApproval = needsApproval }
+        let allowed = AXIsProcessTrusted()
+        if protectionOverrideAllowed != allowed { protectionOverrideAllowed = allowed }
+        let error = MenuBarHidingManager.shared.statusError
+        if menuBarError != error { menuBarError = error }
+        let unsupported = ControlCenterMenuBarHider.shared.isUnsupported
+        if isUnsupported != unsupported { isUnsupported = unsupported }
         Task { await refreshAccess() }
     }
 
@@ -168,8 +260,8 @@ final class AppModel {
             (FileAccess.controlCenterReadable(), FileAccess.preferencesWritable(maxAge: maxAge))
         }.value
         let gained = (controlCenter && !controlCenterAccess) || (preferences && !preferencesAccess)
-        controlCenterAccess = controlCenter
-        preferencesAccess = preferences
+        if controlCenterAccess != controlCenter { controlCenterAccess = controlCenter }
+        if preferencesAccess != preferences { preferencesAccess = preferences }
         // Access was just granted: apply right away, no Quit & Reopen needed.
         if gained { MenuBarHidingManager.shared.startIfActive() }
         if gained && controlCenter && preferences {
@@ -183,9 +275,12 @@ final class AppModel {
         var tick = 0
         while (try? await Task.sleep(for: .seconds(1))) != nil {
             tick += 1
-            protectionOverrideAllowed = AXIsProcessTrusted()
-            menuBarError = MenuBarHidingManager.shared.statusError
-            isUnsupported = ControlCenterMenuBarHider.shared.isUnsupported
+            let allowed = AXIsProcessTrusted()
+            if protectionOverrideAllowed != allowed { protectionOverrideAllowed = allowed }
+            let error = MenuBarHidingManager.shared.statusError
+            if menuBarError != error { menuBarError = error }
+            let unsupported = ControlCenterMenuBarHider.shared.isUnsupported
+            if isUnsupported != unsupported { isUnsupported = unsupported }
             if tick.isMultiple(of: 3) { refresh() }
         }
     }

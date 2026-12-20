@@ -176,6 +176,8 @@ enum Uninstaller {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         Task {
+            AccessRelauncher.disarm()
+            (NSApp.delegate as? AppDelegate)?.discardSettingsWindow()
             NSApp.windows.forEach { $0.orderOut(nil) }
             guard await restore() else {
                 let error = NSAlert()
@@ -189,7 +191,15 @@ enum Uninstaller {
             if let bid = Bundle.main.bundleIdentifier {
                 UserDefaults.standard.removePersistentDomain(forName: bid)
             }
-            try? FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
+            do {
+                try FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
+            } catch {
+                let fail = NSAlert()
+                fail.messageText = "Settings were restored, but Disbar couldn’t be moved to the Trash"
+                fail.informativeText = "Drag Disbar to the Trash in Finder to finish uninstalling.\n\n\(error.localizedDescription)"
+                fail.runModal()
+                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            }
             NSApp.terminate(nil)
         }
     }

@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler {
+            AccessRelauncher.disarm()
             MenuBarHidingManager.shared.handleApplicationWillTerminate()
             exit(0)
         }
@@ -92,11 +93,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func discardSettingsWindow() {
+        settingsWindow?.delegate = nil
+        settingsWindow?.close()
+        settingsWindow = nil
+    }
+
     func windowWillClose(_ notification: Notification) {
         NotificationCenter.default.post(name: .disbarWindowWillClose, object: nil)
+        AccessRelauncher.disarm()
+        AccessRelauncher.consumeResume()
+        settingsWindow?.delegate = nil
+        settingsWindow = nil
         if !MenuBarHidingManager.shared.isActive {
-            // A Live Activity change may still be saving; quit once it's written.
-            ProtectionOverrideManager.afterPendingWrites { NSApp.terminate(nil) }
+            // Live Activity or menu bar changes may still be saving; quit once both queues finish.
+            ProtectionOverrideManager.afterPendingWrites {
+                ControlCenterMenuBarHider.shared.afterPendingWrites {
+                    NSApp.terminate(nil)
+                }
+            }
             return
         }
         // Back to invisible: no Dock icon, no menu bar.
@@ -179,6 +194,7 @@ struct DisbarMain {
     @MainActor static func main() {
         if CommandLine.arguments.dropFirst().first == "--restore" {
             Task { @MainActor in
+                FileAccess.restoreBookmarks()
                 let ok = await Uninstaller.restore()
                 // The app is being removed either way; don't leave a Login Item pointing at it.
                 LoginItemManager.setEnabled(false)

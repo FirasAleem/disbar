@@ -55,7 +55,7 @@ struct MainView: View {
 
     private var footer: some View {
         HStack {
-            Text(wantsAnyHiding
+            Text(model.wantsAnyHiding
                  ? "Closing this window keeps Disbar running in the background."
                  : "Closing this window quits Disbar.")
                 .font(.subheadline)
@@ -88,11 +88,11 @@ struct MainView: View {
             model.allowAccess()
         }
         switch model.access {
-        case .none where wantsAnyHiding:
+        case .none where model.wantsAnyHiding:
             return StatusHeader(title: "Disbar needs attention",
                                 message: "Disbar lost access to its settings files, so the icon may come back.",
                                 symbol: warning, color: .orange, action: allowAccess)
-        case .partial where !model.preferencesAccess && model.mode.hides:
+        case .partial where !model.preferencesAccess && model.hidesLiveActivity:
             return StatusHeader(title: "The Live Activity can't be hidden",
                                 message: "Allow access to the Live Activity settings so Disbar can save this.",
                                 symbol: warning, color: .orange, action: allowAccess)
@@ -105,14 +105,9 @@ struct MainView: View {
         }
         if let error = model.menuBarError {
             // Hiding or restoring the icon failed: try the same change again.
-            let showsIcon = model.showsMenuBarIcon
             return StatusHeader(title: "Disbar needs attention", message: error, symbol: warning, color: .orange,
                                 action: .init(title: "Try Again") {
-                                    if showsIcon {
-                                        MenuBarHidingManager.shared.hidesMenuBarIcon = false
-                                    } else {
-                                        ControlCenterMenuBarHider.shared.ensureHidden(forceRestart: true)
-                                    }
+                                    model.retryMenuBarAction()
                                 })
         }
         if model.loginNeedsApproval {
@@ -121,20 +116,18 @@ struct MainView: View {
                                 symbol: warning, color: .orange,
                                 action: .init(title: "Open Login Items…") { LoginItemManager.openLoginItemsSettings() })
         }
-        guard wantsAnyHiding else {
+        guard model.wantsAnyHiding else {
             return StatusHeader(title: "Disbar is off", message: "The Live Activity and its menu bar icon are shown.",
                                 symbol: "circle.slash", color: .secondary)
         }
         return StatusHeader(title: "Disbar is on", message: onMessage, symbol: "checkmark.circle.fill", color: .green)
     }
 
-    /// Whether Disbar hides anything, so it keeps running after the window closes.
-    private var wantsAnyHiding: Bool {
-        (model.mode.hides && ProtectionOverrideManager.isPrivateAPIAvailable) || !model.showsMenuBarIcon
-    }
-
     private var onMessage: String {
         let icon = !model.showsMenuBarIcon
+        guard model.hidesLiveActivity else {
+            return "Hiding the menu bar icon."
+        }
         switch model.mode {
         case .allApps:
             return icon ? "Hiding the Live Activity and its menu bar icon." : "Hiding the Live Activity."

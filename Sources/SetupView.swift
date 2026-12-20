@@ -18,13 +18,23 @@ struct SetupView: View {
                 WelcomeStep { step = .access }
             case .access:
                 AccessStep(model: model, permissionsOnly: permissionsOnly,
-                           onBack: { step = .welcome }, onContinue: { permissionsOnly ? onDone() : (step = .choose) })
+                           onBack: {
+                               AccessRelauncher.disarm()
+                               step = .welcome
+                           },
+                           onContinue: {
+                               AccessRelauncher.disarm()
+                               if permissionsOnly { onDone() } else { step = .choose }
+                           })
             case .choose:
                 ChooseStep(model: model, onBack: { step = .access }, onDone: onDone)
             }
         }
         .frame(width: 500)
         .onAppear { if permissionsOnly { step = .access } }
+        .onReceive(NotificationCenter.default.publisher(for: .disbarShowPermissions)) { _ in
+            step = .access
+        }
         .task { await model.monitor() }
     }
 }

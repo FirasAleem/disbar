@@ -11,7 +11,9 @@ enum AccessRelauncher {
     /// Passed to the reopened Disbar so setup resumes at Allow Access.
     static let resumeArgument = "--resume-access"
 
-    static var isResuming: Bool { CommandLine.arguments.contains(resumeArgument) }
+    private static var resumeConsumed = false
+    static var isResuming: Bool { !resumeConsumed && CommandLine.arguments.contains(resumeArgument) }
+    static func consumeResume() { resumeConsumed = true }
 
     private static var helper: Process?
 
@@ -21,7 +23,7 @@ enum AccessRelauncher {
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [
             "-c",
-            #"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 1; done; /bin/sleep 1; exec /usr/bin/open "$2" --args "$3""#,
+            #"n=0; while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 1; n=$((n+1)); [ "$n" -ge 600 ] && exit 0; done; /bin/sleep 1; exec /usr/bin/open "$2" --args "$3""#,
             "disbar-relaunch", String(getpid()), Bundle.main.bundlePath, resumeArgument,
         ]
         process.standardInput = FileHandle.nullDevice

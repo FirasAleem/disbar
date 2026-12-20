@@ -43,11 +43,12 @@ struct ChooseStep: View {
             .scrollDisabled(true)
             .fitToContent()
             SetupFooter(step: .choose, primary: "Done", onBack: onBack) {
-                // Mark setup done first: background hiding only starts once it is.
-                MenuBarHidingManager.shared.hasCompletedOnboarding = true
+                // Save the chosen mode before marking onboarding complete or starting background work,
+                // so applyInBackground() never sees the default .allApps mode when .selectedApps was chosen.
                 model.setOpenAtLogin(openAtLogin)
-                model.setShowsMenuBarIcon(showsMenuBarIcon)
                 model.setMode(mode)
+                MenuBarHidingManager.shared.hasCompletedOnboarding = true
+                model.setShowsMenuBarIcon(showsMenuBarIcon)
                 onDone()
             }
             .padding(.horizontal, 24)

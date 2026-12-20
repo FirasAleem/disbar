@@ -10,8 +10,9 @@ DMG="$2"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VOLNAME="Disbar"
 WORK="$(mktemp -d)"
-trap 'hdiutil detach "$MOUNT" -quiet 2>/dev/null || true; rm -rf "$WORK"' EXIT
 MOUNT="/Volumes/$VOLNAME"
+ATTACHED=0
+trap 'if [[ "$ATTACHED" -eq 1 ]]; then hdiutil detach "$MOUNT" -quiet 2>/dev/null || true; fi; rm -rf "$WORK"' EXIT
 
 if [[ -d "$MOUNT" ]]; then echo "error: $MOUNT is already mounted; eject it first" >&2; exit 1; fi
 
@@ -24,6 +25,7 @@ tiffutil -cathidpicheck "$WORK/bg1x.png" "$WORK/bg2x.png" -out "$WORK/stage/.bac
 
 hdiutil create -volname "$VOLNAME" -srcfolder "$WORK/stage" -ov -format UDRW -fs HFS+ "$WORK/rw.dmg" >/dev/null
 hdiutil attach "$WORK/rw.dmg" -mountpoint "$MOUNT" -nobrowse -noautoopen -quiet
+ATTACHED=1
 
 if ! osascript <<APPLESCRIPT
 tell application "Finder"

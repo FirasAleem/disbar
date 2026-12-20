@@ -11,7 +11,7 @@ struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .disbarShowSettings)) { _ in
                 // Leave setup only once Disbar has access to at least one folder.
                 if MenuBarHidingManager.shared.hasCompletedOnboarding || model.hasAnyAccess {
-                    MenuBarHidingManager.shared.hasCompletedOnboarding = true
+                    model.completeOnboarding()
                     showingSetup = false
                 }
             }
@@ -28,7 +28,7 @@ struct RootView: View {
     private var content: some View {
         if showingSetup {
             SetupView(model: model, permissionsOnly: permissionsOnly) {
-                MenuBarHidingManager.shared.hasCompletedOnboarding = true
+                model.completeOnboarding()
                 showingSetup = false
             }
         } else {

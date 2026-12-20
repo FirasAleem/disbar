@@ -23,7 +23,7 @@ struct SelectedAppsSection: View {
                 Toggle(isOn: Binding(get: { client.isLiveActivityHidden },
                                      set: { model.setHidden($0, for: client) })) {
                     FormRowLabel(title: client.displayName, subtitle: Self.lastUsedText(client.lastUsed)) {
-                        Image(nsImage: Self.icon(for: client))
+                        Image(nsImage: model.icon(for: client))
                             .resizable()
                             .frame(width: 20, height: 20)
                             .accessibilityHidden(true)
@@ -101,16 +101,6 @@ struct SelectedAppsSection: View {
             .frame(width: 28, height: 24)
             .contentShape(.rect)
             .buttonStyle(.borderless)
-    }
-
-    private static func icon(for client: DetectedClient) -> NSImage {
-        let workspace = NSWorkspace.shared
-        if let path = client.bundlePath { return workspace.icon(forFile: path) }
-        if client.id.hasPrefix("/") { return workspace.icon(forFile: client.id) }
-        if let url = workspace.urlForApplication(withBundleIdentifier: client.id) {
-            return workspace.icon(forFile: url.path)
-        }
-        return workspace.icon(for: .application)
     }
 
     private static let lastUsedFormatter: RelativeDateTimeFormatter = {

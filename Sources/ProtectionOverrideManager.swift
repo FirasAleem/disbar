@@ -121,6 +121,46 @@ enum ProtectionOverrideManager {
         detectedClients(saved: persistedDomain())
     }
 
+    /// Side-effect-free check used off `queue` (e.g. when restoring the menu bar icon): true if any
+    /// hidden client was seen using Protection Override within the last 90 seconds.
+    static func hasRecentlyUsedHiddenClient() -> Bool {
+        let saved = persistedDomain()
+        let hiddenIDs: Set<String>
+        let stateData: Data?
+        if let saved, let persisted = hiddenClients(in: saved) {
+            hiddenIDs = Set(persisted)
+            stateData = saved["DisplayInUseState"] as? Data
+        } else {
+            CFPreferencesAppSynchronize(universalAccessDomain)
+            stateData = CFPreferencesCopyValue(
+                "DisplayInUseState" as CFString, universalAccessDomain,
+                kCFPreferencesCurrentUser, kCFPreferencesAnyHost
+            ) as? Data
+            hiddenIDs = Set(CFPreferencesCopyValue(
+                hiddenClientsKey as CFString, universalAccessDomain,
+                kCFPreferencesCurrentUser, kCFPreferencesAnyHost
+            ) as? [String] ?? [])
+        }
+        guard !hiddenIDs.isEmpty else { return false }
+        let now = Date()
+        if let stateData,
+           let plist = try? PropertyListSerialization.propertyList(from: stateData, options: [], format: nil) as? [String: Any],
+           let entries = plist["clients"] as? [[String: Any]] {
+            for entry in entries {
+                guard let clientDict = entry["client"] as? [String: Any],
+                      let identityKey = clientDict["identityKey"] as? String else { continue }
+                let id = normalizeIdentityKey(identityKey)
+                if hiddenIDs.contains(id), let used = lastUse(in: entry), now.timeIntervalSince(used) < 90 {
+                    return true
+                }
+            }
+        }
+        let savedLastUsed = UserDefaults.standard.dictionary(forKey: lastUsedKey) as? [String: Date] ?? [:]
+        return hiddenIDs.contains { id in
+            savedLastUsed[id].map { now.timeIntervalSince($0) < 90 } == true
+        }
+    }
+
     /// `saved` is the on-disk domain, or nil to fall back to this process's CFPreferences cache.
     private static func detectedClients(saved: [String: Any]?) -> [DetectedClient] {
         let stateData: Data?
@@ -264,15 +304,17 @@ enum ProtectionOverrideManager {
         guard !alreadyQueued else { return }
         queue.async {
             tapCheckQueued.withLock { $0 = false }
-            guard !restoring.withLock({ $0 }), canWrite, mode == .allApps else { return }
+            guard !restoring.withLock({ $0 }), mode == .allApps else { return }
             let owners = activeModifyingTapBundleIDs()
             guard !owners.isEmpty else { return }
             guard let before = persistedHiddenClients() else { return }
             let toHide = owners.filter { !before.contains($0) }
-            guard !toHide.isEmpty else { return }
+            guard !toHide.isEmpty, canWrite else { return }
             log.notice("Hiding active tap owner(s) ahead of DisplayInUseState: \(toHide.joined(separator: ", "), privacy: .public)")
-            rememberKnown(toHide)
-            setClients(toHide, hidden: true, savedBefore: before)
+            guard let after = setClients(toHide, hidden: true, savedBefore: before) else { return }
+            let persisted = toHide.filter { after.contains($0) }
+            guard !persisted.isEmpty else { return }
+            rememberKnown(persisted)
             if let onHidden {
                 DispatchQueue.main.async { onHidden() }
             }
@@ -325,10 +367,10 @@ enum ProtectionOverrideManager {
         guard !alreadyQueued else { return }
         queue.async {
             applyQueued.withLock { $0 = false }
-            guard !restoring.withLock({ $0 }), canWrite else { return }
+            guard !restoring.withLock({ $0 }) else { return }
             switch mode {
             case .allApps:
-                setAllDetected(true, includingSelf: true)
+                setAllDetected(true, includingSelf: true, checkAccess: true)
             case .selectedApps:
                 hideNewClients()
             case .shown:
@@ -427,14 +469,16 @@ enum ProtectionOverrideManager {
     /// Selected Apps: apps seen for the first time follow "New apps". Disbar itself is always hidden.
     private static func hideNewClients() {
         let defaults = UserDefaults.standard
-        let ids = detectedClients().map(\.id)
+        let saved = persistedDomain()
+        let ids = detectedClients(saved: saved).map(\.id)
         let known = Set(defaults.stringArray(forKey: knownKey) ?? [])
         let newApps = ids.filter { !known.contains($0) && defaults.bool(forKey: hideNewAppsKey) }
         let me = Bundle.main.bundleIdentifier.map { [$0] } ?? []
-        setClients(newApps + me, hidden: true)
+        let before = hiddenClients(in: saved)
+        let after = setClients(newApps + me, hidden: true, savedBefore: before, checkAccess: true)
         // A new app counts as seen only once its hide is saved, so a failed write is retried.
-        let saved = Set(persistedHiddenClients() ?? [])
-        rememberKnown(ids.filter { !newApps.contains($0) || saved.contains($0) })
+        let persisted = Set(after ?? before ?? [])
+        rememberKnown(ids.filter { !newApps.contains($0) || persisted.contains($0) })
     }
 
     /// Calls `body` on main once every change queued so far has been written.
@@ -486,7 +530,7 @@ enum ProtectionOverrideManager {
         setClients(saved.filter { originals[$0] == false }, hidden: false)
     }
 
-    private static func setAllDetected(_ hidden: Bool, includingSelf: Bool) {
+    private static func setAllDetected(_ hidden: Bool, includingSelf: Bool, checkAccess: Bool = false) {
         let saved = persistedDomain()
         var ids = detectedClients(saved: saved).map(\.id)
         rememberKnown(ids)
@@ -510,26 +554,33 @@ enum ProtectionOverrideManager {
                 ids.append(id)
             }
         }
-        setClients(ids, hidden: hidden, savedBefore: hiddenClients(in: saved))
+        setClients(ids, hidden: hidden, savedBefore: hiddenClients(in: saved), checkAccess: checkAccess)
     }
 
-    private static func setClients(_ ids: [String], hidden: Bool, savedBefore: [String]? = nil) {
-        guard !ids.isEmpty else { return }
+    @discardableResult
+    private static func setClients(_ ids: [String], hidden: Bool, savedBefore: [String]? = nil, checkAccess: Bool = false) -> [String]? {
+        guard !ids.isEmpty else { return savedBefore }
         guard let before = savedBefore ?? persistedHiddenClients() else {
             log.error("Cannot save original Live Activity settings. Skipping change.")
-            return
+            return nil
         }
+        let pending = ids.filter { before.contains($0) != hidden }
+        guard !pending.isEmpty else { return before }
+        if checkAccess && !canWrite { return nil }
         let defaults = UserDefaults.standard
         var originals = defaults.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
         let candidates = ids.filter { originals[$0] == nil && before.contains($0) != hidden }
         let after = setHidden(hidden, forClients: ids, savedBefore: before)
         // Record originals only for changes that actually reached disk, so a failed write never
         // makes uninstall "restore" apps Disbar didn't change.
-        guard !candidates.isEmpty, let after else { return }
-        let changed = candidates.filter { after.contains($0) == hidden }
-        guard !changed.isEmpty else { return }
-        for id in changed { originals[id] = !hidden }
-        defaults.set(originals, forKey: originalsKey)
+        if !candidates.isEmpty, let after {
+            let changed = candidates.filter { after.contains($0) == hidden }
+            if !changed.isEmpty {
+                for id in changed { originals[id] = !hidden }
+                defaults.set(originals, forKey: originalsKey)
+            }
+        }
+        return after
     }
 
     /// The private setter first. If macOS didn't save that (seen on 27.3: cfprefsd rejects the
