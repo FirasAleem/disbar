@@ -9,8 +9,19 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [[ "$BRANCH" != "main" ]]; then
+    echo "error: release.sh must be run from main (currently on $BRANCH)" >&2
+    exit 1
+fi
+if [[ -n "$(git status --porcelain)" ]]; then
+    echo "error: working tree is not clean; commit or stash changes first" >&2
+    exit 1
+fi
+
 VERSION="$(plutil -extract CFBundleShortVersionString raw Info.plist)"
 BUILD="$(plutil -extract CFBundleVersion raw Info.plist)"
+MIN_OS="$(plutil -extract LSMinimumSystemVersion raw Info.plist)"
 TAG="v$VERSION"
 PROFILE="${NOTARY_PROFILE:-disbar-notary}"
 DIST="$ROOT_DIR/dist"
@@ -60,7 +71,7 @@ ITEM="    <item>
       <pubDate>$PUBDATE</pubDate>
       <sparkle:version>$BUILD</sparkle:version>
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <sparkle:minimumSystemVersion>$MIN_OS</sparkle:minimumSystemVersion>
 $NOTES_XML
       <enclosure url=\"$URL\" $SIG_ATTRS type=\"application/octet-stream\"/>
     </item>"
@@ -102,6 +113,6 @@ sed -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sh
 ( cd "$TAP" && git add Casks/disbar.rb && git commit -qm "disbar $VERSION" && git push -q )
 rm -rf "$TAP"
 sed -i '' -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/disbar.rb
-git commit -qam "Cask: $VERSION" && git push -q origin main
+git add Casks/disbar.rb && git commit -qm "Cask: $VERSION" && git push -q origin main
 
 echo "==> Done: $TAG released (DMG + zip), appcast and Homebrew cask updated."
