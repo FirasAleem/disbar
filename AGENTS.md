@@ -17,12 +17,13 @@ This file and `CLAUDE.md` (a symlink to it) are tracked. `Design/` is gitignored
 | `Tests/MenuBarPacing.swift` | Tests, run with `scripts/test-pacing.sh`. |
 | `build.sh` | `swiftc` build (no Xcode project) of `Sources/*/*.swift` into `build/Disbar.app`. A new source folder must sit directly under `Sources/`. Fetches Sparkle into `Vendor/`. Signs with Developer ID, then Apple Development, then ad hoc. |
 | `scripts/release.sh` | Notarize, DMG and zip, GitHub release, `appcast.xml`, Homebrew cask. Notes go in `scripts/notes/<version>.md`. |
+| `scripts/install-test-build.sh`, `coauthor.sh`, `check-notes.sh` | Hand a build over for testing; print a contributor's `Co-authored-by` trailer; check release notes (and a PR body, with `--pr`) before publishing. |
 
 - Swift 6 language mode, SwiftUI with AppKit, target `arm64-apple-macosx27.3`.
 - Build: `./build.sh`. Run: `ditto build/Disbar.app /Applications/Disbar.app && open /Applications/Disbar.app`.
 - Tests: `scripts/test-pacing.sh`.
 - Testing setup without touching the installed app's permissions: copy the build to a path that contains `/build/` (AppMover skips only those; anything else moves itself into /Applications and trashes the real app), set a new `CFBundleIdentifier`, and re-sign ad hoc. macOS keeps a granted identity's file access even across re-signs, so each clean run needs a new bundle ID. Copies like this toggle the menu bar icon much more slowly than the Developer ID build in /Applications, so judge speed only with that build.
-- The installed skills `swiftui-pro` and `swift-concurrency` (in `.claude/skills/`) apply to Swift work.
+- The installed skills `swiftui-pro` and `swift-concurrency` (in `.agents/skills/`, from twostraws/SwiftUI-Agent-Skill and AvdLee/Swift-Concurrency-Agent-Skill, MIT, pinned in `skills-lock.json`) apply to Swift work.
 - Structure: folders by feature directly under `Sources/`; one type per file, named after the type (extensions as `Type+Purpose.swift`); view pieces are their own `View` structs, not computed `some View` properties. `scripts/test-pacing.sh` lists the files it compiles, so add any new type those files use there too.
 
 Conventions:
@@ -30,11 +31,12 @@ Conventions:
 - No AI or Claude attribution in commits, PRs, or code.
 - Commit only when asked. If on `main`, branch first.
 - Changing this Mac's state (`killall MenuBarAgent`, writing Control Center or `com.apple.universalaccess` preferences, toggling permissions) needs the user's approval first. If you can't run the command yourself, give the user the exact command.
-- To hand over a build for testing: quit every running Disbar, install to `/Applications`, open it, and confirm only that copy runs (`pgrep -fl Disbar`).
+- To hand over a build for testing, run `scripts/install-test-build.sh`. It quits every running Disbar, installs the build to `/Applications`, opens it, and confirms only that copy runs. Pass another `.app` path to install that instead, such as the previous release.
+- Evidence before claims: don't say something is fixed, passing, built or done without fresh output that shows it. Check a delegated agent's actual diff and output rather than its summary. A bug counts as fixed when its original symptom is gone, not when the code has changed.
 
 ## Skills for issues, PRs and releases
 
-In `.claude/skills/` (other agents: read the `SKILL.md` as instructions):
+In `.agents/skills/`, where Codex and Gemini CLI find them. `.claude/skills/` holds a symlink to each one for Claude Code. Add a new skill to `.agents/skills/` and link it the same way. Agents that load neither folder can read the `SKILL.md` as instructions.
 
 | Skill | Use it for |
 |---|---|
