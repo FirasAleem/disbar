@@ -119,14 +119,14 @@ final class AppModel {
     }
 
     func setMode(_ newMode: LiveActivityMode) {
-        if mode != newMode { mode = newMode }
+        update(\.mode, to: newMode)
         ProtectionOverrideManager.setModeInBackground(newMode) { [weak self] clients in
             guard let self else { return }
             self.applyClients(clients)
             let updatedMode = ProtectionOverrideManager.mode
-            if self.mode != updatedMode { self.mode = updatedMode }
+            self.update(\.mode, to: updatedMode)
             let removed = ProtectionOverrideManager.removedClients
-            if self.removedClients != removed { self.removedClients = removed }
+            self.update(\.removedClients, to: removed)
             if newMode.hides {
                 MenuBarHidingManager.shared.startExpectingIcon()
             } else {
@@ -134,11 +134,11 @@ final class AppModel {
             }
         }
         let removed = ProtectionOverrideManager.removedClients
-        if removedClients != removed { removedClients = removed }
+        update(\.removedClients, to: removed)
     }
 
     func setShowsMenuBarIcon(_ shows: Bool) {
-        if showsMenuBarIcon != shows { showsMenuBarIcon = shows }
+        update(\.showsMenuBarIcon, to: shows)
         MenuBarHidingManager.shared.hidesMenuBarIcon = !shows
     }
 
@@ -147,8 +147,8 @@ final class AppModel {
         let status = LoginItemManager.status
         let isEnabled = status == .enabled
         let needsApproval = status == .requiresApproval
-        if openAtLogin != isEnabled { openAtLogin = isEnabled }
-        if loginNeedsApproval != needsApproval { loginNeedsApproval = needsApproval }
+        update(\.openAtLogin, to: isEnabled)
+        update(\.loginNeedsApproval, to: needsApproval)
     }
 
     func setHidden(_ hidden: Bool, for client: DetectedClient) {
@@ -183,7 +183,7 @@ final class AppModel {
             guard let self else { return }
             self.applyClients(fetched)
             let removed = ProtectionOverrideManager.removedClients
-            if self.removedClients != removed { self.removedClients = removed }
+            self.update(\.removedClients, to: removed)
         }
     }
 
@@ -193,7 +193,7 @@ final class AppModel {
             guard let self else { return }
             self.applyClients(fetched)
             let removed = ProtectionOverrideManager.removedClients
-            if self.removedClients != removed { self.removedClients = removed }
+            self.update(\.removedClients, to: removed)
         }
     }
 
@@ -209,7 +209,7 @@ final class AppModel {
                 return copy
             }
         }
-        if clients != merged { clients = merged }
+        update(\.clients, to: merged)
     }
 
     /// The locations Disbar can't use yet.
@@ -233,23 +233,23 @@ final class AppModel {
             guard let self else { return }
             self.applyClients(clients)
             let removed = ProtectionOverrideManager.removedClients
-            if self.removedClients != removed { self.removedClients = removed }
+            self.update(\.removedClients, to: removed)
         }
         let currentMode = ProtectionOverrideManager.mode
-        if mode != currentMode { mode = currentMode }
+        update(\.mode, to: currentMode)
         let showsIcon = !MenuBarHidingManager.shared.hidesMenuBarIcon
-        if showsMenuBarIcon != showsIcon { showsMenuBarIcon = showsIcon }
+        update(\.showsMenuBarIcon, to: showsIcon)
         let loginStatus = LoginItemManager.status
         let isEnabled = loginStatus == .enabled
-        if openAtLogin != isEnabled { openAtLogin = isEnabled }
+        update(\.openAtLogin, to: isEnabled)
         let needsApproval = loginStatus == .requiresApproval
-        if loginNeedsApproval != needsApproval { loginNeedsApproval = needsApproval }
+        update(\.loginNeedsApproval, to: needsApproval)
         let allowed = AXIsProcessTrusted()
-        if protectionOverrideAllowed != allowed { protectionOverrideAllowed = allowed }
+        update(\.protectionOverrideAllowed, to: allowed)
         let error = MenuBarHidingManager.shared.statusError
-        if menuBarError != error { menuBarError = error }
+        update(\.menuBarError, to: error)
         let unsupported = ControlCenterMenuBarHider.shared.isUnsupported
-        if isUnsupported != unsupported { isUnsupported = unsupported }
+        update(\.isUnsupported, to: unsupported)
         Task { await refreshAccess() }
     }
 
@@ -260,8 +260,8 @@ final class AppModel {
             (FileAccess.controlCenterReadable(), FileAccess.preferencesWritable(maxAge: maxAge))
         }.value
         let gained = (controlCenter && !controlCenterAccess) || (preferences && !preferencesAccess)
-        if controlCenterAccess != controlCenter { controlCenterAccess = controlCenter }
-        if preferencesAccess != preferences { preferencesAccess = preferences }
+        update(\.controlCenterAccess, to: controlCenter)
+        update(\.preferencesAccess, to: preferences)
         // Access was just granted: apply right away, no Quit & Reopen needed.
         if gained { MenuBarHidingManager.shared.startIfActive() }
         if gained && controlCenter && preferences {
@@ -276,12 +276,18 @@ final class AppModel {
         while (try? await Task.sleep(for: .seconds(1))) != nil {
             tick += 1
             let allowed = AXIsProcessTrusted()
-            if protectionOverrideAllowed != allowed { protectionOverrideAllowed = allowed }
+            update(\.protectionOverrideAllowed, to: allowed)
             let error = MenuBarHidingManager.shared.statusError
-            if menuBarError != error { menuBarError = error }
+            update(\.menuBarError, to: error)
             let unsupported = ControlCenterMenuBarHider.shared.isUnsupported
-            if isUnsupported != unsupported { isUnsupported = unsupported }
+            update(\.isUnsupported, to: unsupported)
             if tick.isMultiple(of: 3) { refresh() }
         }
+    }
+
+    /// `@Observable` notifies on every write, even an unchanged one, so skip those to avoid
+    /// redrawing the window on each poll.
+    private func update<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<AppModel, Value>, to value: Value) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
     }
 }

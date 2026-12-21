@@ -121,43 +121,14 @@ enum ProtectionOverrideManager {
         detectedClients(saved: persistedDomain())
     }
 
-    /// Side-effect-free check used off `queue` (e.g. when restoring the menu bar icon): true if any
-    /// hidden client was seen using Protection Override within the last 90 seconds.
+    /// For callers off `queue` (restoring the menu bar icon): true if a hidden client used
+    /// Protection Override in the last 90 seconds. Runs on `queue` because reading clients
+    /// also updates the saved last-use dates.
     static func hasRecentlyUsedHiddenClient() -> Bool {
-        let saved = persistedDomain()
-        let hiddenIDs: Set<String>
-        let stateData: Data?
-        if let saved, let persisted = hiddenClients(in: saved) {
-            hiddenIDs = Set(persisted)
-            stateData = saved["DisplayInUseState"] as? Data
-        } else {
-            CFPreferencesAppSynchronize(universalAccessDomain)
-            stateData = CFPreferencesCopyValue(
-                "DisplayInUseState" as CFString, universalAccessDomain,
-                kCFPreferencesCurrentUser, kCFPreferencesAnyHost
-            ) as? Data
-            hiddenIDs = Set(CFPreferencesCopyValue(
-                hiddenClientsKey as CFString, universalAccessDomain,
-                kCFPreferencesCurrentUser, kCFPreferencesAnyHost
-            ) as? [String] ?? [])
-        }
-        guard !hiddenIDs.isEmpty else { return false }
-        let now = Date()
-        if let stateData,
-           let plist = try? PropertyListSerialization.propertyList(from: stateData, options: [], format: nil) as? [String: Any],
-           let entries = plist["clients"] as? [[String: Any]] {
-            for entry in entries {
-                guard let clientDict = entry["client"] as? [String: Any],
-                      let identityKey = clientDict["identityKey"] as? String else { continue }
-                let id = normalizeIdentityKey(identityKey)
-                if hiddenIDs.contains(id), let used = lastUse(in: entry), now.timeIntervalSince(used) < 90 {
-                    return true
-                }
+        queue.sync {
+            detectedClients().contains { client in
+                client.isLiveActivityHidden && client.lastUsed.map { Date().timeIntervalSince($0) < 90 } == true
             }
-        }
-        let savedLastUsed = UserDefaults.standard.dictionary(forKey: lastUsedKey) as? [String: Date] ?? [:]
-        return hiddenIDs.contains { id in
-            savedLastUsed[id].map { now.timeIntervalSince($0) < 90 } == true
         }
     }
 
