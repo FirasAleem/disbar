@@ -36,7 +36,7 @@ Conventions:
 
 ## Skills for issues, PRs and releases
 
-In `.agents/skills/`, where Codex and Gemini CLI find them. `.claude/skills/` holds a symlink to each one for Claude Code. Add a new skill to `.agents/skills/` and link it the same way. Agents that load neither folder can read the `SKILL.md` as instructions.
+In `.agents/skills/`, where Codex and Gemini CLI find them. `.claude/skills` is a symlink to that folder for Claude Code, so a new skill only needs adding to `.agents/skills/`. Agents that load neither folder can read the `SKILL.md` as instructions.
 
 | Skill | Use it for |
 |---|---|
