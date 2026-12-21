@@ -4,13 +4,5 @@ build/
 Vendor/
 dist/
 
-# Agent skills
-.claude/skills/*
-!.claude/skills/triage-issues/
-!.claude/skills/review-pr/
-!.claude/skills/adopt-pr/
-!.claude/skills/release/
-skills-lock.json
-
 # Local design workspace (FigCraft mockups); not shared yet
 Design/

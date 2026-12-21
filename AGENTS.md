@@ -22,7 +22,7 @@ This file and `CLAUDE.md` (a symlink to it) are tracked. `Design/` is gitignored
 - Build: `./build.sh`. Run: `ditto build/Disbar.app /Applications/Disbar.app && open /Applications/Disbar.app`.
 - Tests: `scripts/test-pacing.sh`.
 - Testing setup without touching the installed app's permissions: copy the build to a path that contains `/build/` (AppMover skips only those; anything else moves itself into /Applications and trashes the real app), set a new `CFBundleIdentifier`, and re-sign ad hoc. macOS keeps a granted identity's file access even across re-signs, so each clean run needs a new bundle ID. Copies like this toggle the menu bar icon much more slowly than the Developer ID build in /Applications, so judge speed only with that build.
-- The installed skills `swiftui-pro` and `swift-concurrency` (in `.claude/skills/`) apply to Swift work.
+- The installed skills `swiftui-pro` and `swift-concurrency` (in `.agents/skills/`, from twostraws/SwiftUI-Agent-Skill and AvdLee/Swift-Concurrency-Agent-Skill, MIT, pinned in `skills-lock.json`) apply to Swift work.
 - Structure: folders by feature directly under `Sources/`; one type per file, named after the type (extensions as `Type+Purpose.swift`); view pieces are their own `View` structs, not computed `some View` properties. `scripts/test-pacing.sh` lists the files it compiles, so add any new type those files use there too.
 
 Conventions:
@@ -34,7 +34,7 @@ Conventions:
 
 ## Skills for issues, PRs and releases
 
-In `.claude/skills/` (other agents: read the `SKILL.md` as instructions):
+In `.agents/skills/`, where Codex and Gemini CLI find them. `.claude/skills/` holds a symlink to each one for Claude Code. Add a new skill to `.agents/skills/` and link it the same way. Agents that load neither folder can read the `SKILL.md` as instructions.
 
 | Skill | Use it for |
 |---|---|
