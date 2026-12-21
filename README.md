@@ -64,12 +64,32 @@ On macOS 27.3 and later, apps granted **System & App Protection Override** (form
 
 ### How Disbar Works
 
+Disbar changes two macOS settings for you: one that hides the Live Activity, and one that removes the fallback icon from the menu bar. They're the same kind of settings you could change yourself if macOS had switches for them. Disbar runs quietly in the background and changes them again if macOS turns the indicator back on, for example after a restart or when another app starts using Protection Override.
+
+**Why it's safe**
+
+- System Integrity Protection stays on. Disbar doesn't change system files or install anything outside its own app.
+- Disbar only touches the settings for these two indicators. Focus, Clock, Notification Center and other apps' Live Activities keep working normally.
+- Disbar saves the original settings first. **Disbar › Uninstall Disbar…** puts them back.
+- System Settings still shows which apps have Protection Override, so you can always check there.
+
+**What it needs**
+
+- macOS 27.3 or later on Apple Silicon.
+- Access to two settings files. During setup you pick each one, and macOS gives Disbar access to just those. No Full Disk Access required.
+- Optional: System & App Protection Override for Disbar itself, so it can see the menu bar and confirm the icon is gone.
+
+<details>
+<summary><strong>The Nerdy Details</strong></summary>
+
 - **Hide Live Activity:** calls `_AXAPIUsageSetLiveActivityHiddenForClient` in `/usr/lib/libAccessibility.dylib` for each app macOS lists as a Protection Override client: every app, or only trusted ones. With **Live Activity** for **All Apps**, Disbar only undoes its own changes. While anything is hidden, Disbar watches macOS's list of apps using Protection Override, new event taps and the public unified log (`MenuBarAgent` Live Activity events) to catch new apps within a second or two, with a 15-second check as a backup.
 - **Menu bar icon for untrusted apps:** Live Activities stay hidden for every app, and Disbar shows the menu bar icon again only while an app outside the Trusted Apps list is using Protection Override.
 - **Hide Fallback Menu Bar Icon:** uses `CFPreferences` to turn off `AXVisualSupportAgent`’s status item in both user-wide and Mac-specific preferences. In Control Center’s `trackedApplications` list, Disbar changes only `isAllowed` for an existing entry, preserving its other settings. If the icon still shows, Disbar briefly marks it as allowed and then not allowed again while `MenuBarAgent` is running. `MenuBarAgent` treats that change as the user removing the icon, so no ⌘-drag is needed. When you hide a Live Activity yourself, or after the Mac wakes, Disbar removes the icon as soon as it appears. With Protection Override allowed, Disbar checks the menu bar directly (Accessibility). Without it, Disbar watches `MenuBarAgent`'s status-item scene events in the unified log and treats the icon's scenes being unregistered after the flip as confirmation. That's a strong hint, not a look at the screen, so the window says "can't confirm".
 - **Access to just two settings files:** both are protected by macOS. Choosing each one in an Open panel inside Disbar gives Disbar access to only that file or folder, and Control Center's folder also gets macOS's "data from other apps" permission. macOS remembers both, and Disbar also keeps a security-scoped bookmark for each. AXVisualSupportAgent's Mac-specific preferences need no permission.
 - **Everything else keeps working:** Focus, Live Activities from other apps, and Clock → Notification Center all work normally.
 - **SIP stays enabled:** Disbar never modifies system files or requires disabling System Integrity Protection.
+
+</details>
 
 ## Install with Homebrew
 
