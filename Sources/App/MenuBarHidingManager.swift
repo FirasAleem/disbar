@@ -225,6 +225,7 @@ final class MenuBarHidingManager {
     func handleApplicationWillTerminate() {
         // Keep Control Center preference intact across quits/reboots; only stop watchers.
         ControlCenterMenuBarHider.shared.stopWatchers()
+        ControlCenterMenuBarHider.shared.finishInterruptedFlip()
     }
 
     private func start(forceRestart: Bool = false) {

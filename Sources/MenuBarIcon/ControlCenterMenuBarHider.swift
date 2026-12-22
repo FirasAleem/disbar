@@ -197,6 +197,11 @@ final class ControlCenterMenuBarHider {
         removeObservers()
     }
 
+    /// Waits for a live flip that's between its two writes, so quitting can't leave the icon allowed.
+    func finishInterruptedFlip() {
+        if isFlipping { workQueue.sync {} }
+    }
+
     /// Calls `body` on main once every preference change queued so far has finished.
     func afterPendingWrites(_ body: @escaping @MainActor @Sendable () -> Void) {
         workQueue.async { DispatchQueue.main.async(execute: body) }
@@ -930,11 +935,17 @@ final class ControlCenterMenuBarHider {
                     let preferenceChanged = signals?.arm()
                     _ = ControlCenterAllowlist.writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: true)
                     if let preferenceChanged, streamAttached {
-                        _ = preferenceChanged.wait(timeout: .now() + 1.5)
+                        // A busy MenuBarAgent can take several seconds to notice, as right after login.
+                        // If the entry is disallowed again before then, it can miss the change and keep the icon.
+                        let deadline = Date().addingTimeInterval(10)
+                        while Date() < deadline, !cancelled(),
+                              preferenceChanged.wait(timeout: .now() + 0.25) != .success {}
                     } else {
                         Thread.sleep(forTimeInterval: 1.5)
                     }
                     if cancelled() {
+                        // Never leave the icon allowed. A restore queued behind this still wins.
+                        _ = ControlCenterAllowlist.writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: false)
                         outcome = .cancelled
                     } else {
                         let unregistered = signals?.armUnregister()
